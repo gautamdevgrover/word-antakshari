@@ -88,8 +88,9 @@ export function Lobby({
   // If in a room that is waiting to start
   if (roomState && roomState.status === "waiting") {
     const isHost = currentPlayer?.id === roomState.hostId;
-    const hasTwoPlayers = roomState.players.length >= 2;
-    const opponent = roomState.players.find((p) => p.id !== currentPlayer?.id);
+    const player1 = roomState.players[0];
+    const player2 = roomState.players[1];
+    const hasTwoPlayers = roomState.players.length >= 2 && Boolean(player2);
 
     return (
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-8">
@@ -138,9 +139,9 @@ export function Lobby({
                   </span>
                   <div>
                     <span className="font-semibold text-emerald-950">
-                      {roomState.players[0]?.name}
+                      {player1?.name}
                     </span>
-                    {roomState.players[0]?.id === currentPlayer?.id && (
+                    {player1?.id === currentPlayer?.id && (
                       <span className="ml-2 text-xs font-medium text-emerald-700">(You)</span>
                     )}
                   </div>
@@ -151,15 +152,15 @@ export function Lobby({
               </div>
 
               {/* Player 2 (Challenger) */}
-              {hasTwoPlayers && opponent ? (
+              {hasTwoPlayers && player2 ? (
                 <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
                   <div className="flex items-center gap-3">
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">
                       P2
                     </span>
                     <div>
-                      <span className="font-semibold text-emerald-950">{opponent.name}</span>
-                      {opponent.id === currentPlayer?.id && (
+                      <span className="font-semibold text-emerald-950">{player2.name}</span>
+                      {player2.id === currentPlayer?.id && (
                         <span className="ml-2 text-xs font-medium text-emerald-700">(You)</span>
                       )}
                     </div>

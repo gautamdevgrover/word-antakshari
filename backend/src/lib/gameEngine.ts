@@ -91,17 +91,20 @@ export async function joinRoom(
 
   const cleanName = playerName.trim() || "Player 2";
 
-  // Check if player is re-joining
+  // Check if a disconnected player is re-joining
   const existingPlayer = room.players.find(
     (p) => p.name.toLowerCase() === cleanName.toLowerCase()
   );
 
   if (existingPlayer) {
-    existingPlayer.socketId = socketId;
-    existingPlayer.connected = true;
-    await saveRoomState(room);
-    await associateSocket(socketId, code, existingPlayer.id);
-    return { room, player: existingPlayer };
+    if (!existingPlayer.connected) {
+      existingPlayer.socketId = socketId;
+      existingPlayer.connected = true;
+      await saveRoomState(room);
+      await associateSocket(socketId, code, existingPlayer.id);
+      return { room, player: existingPlayer };
+    }
+    throw new Error(`Name "${cleanName}" is already taken in this room. Please use another name.`);
   }
 
   if (room.players.length >= 2) {
