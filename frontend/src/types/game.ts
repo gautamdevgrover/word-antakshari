@@ -22,6 +22,7 @@ export interface RoundResult {
   winnerId: string;
   winnerName: string;
   reason: string;
+  wordCount?: number;
 }
 
 export interface RoomState {
@@ -36,7 +37,7 @@ export interface RoomState {
   requiredLetter: string | null;
   lastWord: string | null;
   turnExpiresAt: number | null;
-  nextRoundStartsAt?: number | null;
+  readyPlayerIds?: string[];
   turnDurationSeconds: number;
   roundHistory: RoundResult[];
   wordChain: WordEntry[];

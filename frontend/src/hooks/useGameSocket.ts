@@ -138,6 +138,12 @@ export function useGameSocket() {
     socketRef.current.emit("game:rematch", { roomCode: roomState.roomCode });
   }, [roomState]);
 
+  const readyForNextRound = useCallback(() => {
+    if (!socketRef.current || !roomState) return;
+    setErrorMessage(null);
+    socketRef.current.emit("round:ready", { roomCode: roomState.roomCode });
+  }, [roomState]);
+
   const leaveRoom = useCallback(() => {
     setRoomState(null);
     setCurrentPlayer(null);
@@ -161,6 +167,7 @@ export function useGameSocket() {
     joinRoom,
     startGame,
     submitWord,
+    readyForNextRound,
     requestRematch,
     leaveRoom,
     clearRejectedReason,

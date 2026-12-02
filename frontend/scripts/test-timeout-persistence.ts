@@ -37,6 +37,10 @@ async function testTimeoutAndPersistence() {
   const gameOverPromise = new Promise<any>((resolve) => {
     socket1.on("room:updated", (r) => {
       console.log(`Room updated: status=${r.status}, round=${r.currentRound}, p1Wins=${r.players[0]?.roundsWon}, p2Wins=${r.players[1]?.roundsWon}`);
+      if (r.status === "round_over" && (r.readyPlayerIds?.length ?? 0) === 0) {
+        socket1.emit("round:ready", { roomCode: r.roomCode });
+        socket2.emit("round:ready", { roomCode: r.roomCode });
+      }
       if (r.status === "game_over") {
         resolve(r);
       }

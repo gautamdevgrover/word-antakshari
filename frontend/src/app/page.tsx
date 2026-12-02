@@ -16,6 +16,7 @@ export default function Home() {
     joinRoom,
     startGame,
     submitWord,
+    readyForNextRound,
     requestRematch,
     leaveRoom,
     clearRejectedReason,
@@ -45,6 +46,7 @@ export default function Home() {
         currentPlayer={currentPlayer}
         rejectedReason={rejectedReason}
         onSubmitWord={submitWord}
+        onReadyNextRound={readyForNextRound}
         onClearRejectedReason={clearRejectedReason}
       />
 

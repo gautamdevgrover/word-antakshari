@@ -8,6 +8,7 @@ interface ArenaProps {
   currentPlayer: Player;
   rejectedReason: string | null;
   onSubmitWord: (word: string) => void;
+  onReadyNextRound: () => void;
   onClearRejectedReason: () => void;
 }
 
@@ -16,13 +17,13 @@ export function Arena({
   currentPlayer,
   rejectedReason,
   onSubmitWord,
+  onReadyNextRound,
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
   const [caretPos, setCaretPos] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number>(roomState.turnDurationSeconds);
-  const [nextRoundSeconds, setNextRoundSeconds] = useState<number>(3);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -111,20 +112,6 @@ export function Arena({
     return () => clearInterval(interval);
   }, [roomState.turnExpiresAt]);
 
-  // 3-second inter-round countdown sync
-  useEffect(() => {
-    if (roomState.status !== "round_over" || !roomState.nextRoundStartsAt) return;
-
-    const updateCountdown = () => {
-      const remainingMs = roomState.nextRoundStartsAt! - Date.now();
-      setNextRoundSeconds(Math.max(0, Math.ceil(remainingMs / 1000)));
-    };
-
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 100);
-    return () => clearInterval(interval);
-  }, [roomState.status, roomState.nextRoundStartsAt]);
-
   const submitCurrentWord = useCallback(() => {
     if (!isMyTurn || !wordInput.trim()) return;
     onSubmitWord(wordInput.trim());
@@ -167,10 +154,12 @@ export function Arena({
         : "Type any word to start..."
       : `Waiting for ${opponent?.name || "Opponent"}...`;
 
-  const totalStars = roomState.totalRounds || 3;
-  const wonCount = currentPlayer.roundsWon || 0;
+  const targetWins = roomState.targetWins || 2;
   const latestRound = roomState.roundHistory[roomState.roundHistory.length - 1];
   const didIWinRound = latestRound?.winnerId === currentPlayer.id;
+  const readyIds = roomState.readyPlayerIds ?? [];
+  const amIReady = readyIds.includes(currentPlayer.id);
+  const isOpponentReady = opponent ? readyIds.includes(opponent.id) : false;
 
   return (
     <div
@@ -215,32 +204,47 @@ export function Arena({
           </span>
         </div>
 
-        {/* Center: Match Stars */}
-        <div className="flex items-center gap-1.5">
-          {Array.from({ length: totalStars }).map((_, i) => {
-            const isWon = i < wonCount;
-            return (
+        {/* Center: Match Round Wins (You vs Opponent) */}
+        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-neutral-900/90 px-3 py-1">
+          <div className="flex items-center gap-0.5" title="Your round wins">
+            {Array.from({ length: targetWins }).map((_, i) => (
               <span
-                key={i}
-                className={`text-xl transition-transform ${
-                  isWon
-                    ? "text-amber-400 scale-110 drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]"
-                    : "text-neutral-700 opacity-60"
+                key={`me-${i}`}
+                className={`text-sm transition-transform ${
+                  i < currentPlayer.roundsWon
+                    ? "scale-110 text-sky-400 drop-shadow-[0_0_6px_rgba(56,189,248,0.8)]"
+                    : "text-neutral-700"
                 }`}
               >
                 ★
               </span>
-            );
-          })}
+            ))}
+          </div>
+          <span className="text-[10px] font-black tracking-wider text-neutral-500">VS</span>
+          <div className="flex items-center gap-0.5" title="Opponent round wins">
+            {Array.from({ length: targetWins }).map((_, i) => (
+              <span
+                key={`opp-${i}`}
+                className={`text-sm transition-transform ${
+                  i < (opponent?.roundsWon || 0)
+                    ? "scale-110 text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+                    : "text-neutral-700"
+                }`}
+              >
+                ★
+              </span>
+            ))}
+          </div>
         </div>
 
-        {/* Right: Scores */}
+        {/* Right: Word Points */}
         <div className="text-right">
-          <div className="font-mono text-sm font-black text-amber-400">
-            {currentPlayer.score} <span className="text-neutral-500 text-xs font-normal">pts</span>
+          <div className="font-mono text-xs font-black text-sky-400">
+            You: {currentPlayer.score} <span className="text-neutral-500 font-normal">pts</span>
           </div>
-          <div className="text-[10px] font-semibold text-neutral-400 truncate max-w-[85px]">
-            {opponent?.name || "Opponent"}: {opponent?.score || 0}
+          <div className="font-mono text-[11px] font-bold text-emerald-400 truncate max-w-[95px]">
+            {opponent?.name || "Opp"}: {opponent?.score || 0}{" "}
+            <span className="text-neutral-500 font-normal">pts</span>
           </div>
         </div>
 
@@ -450,12 +454,12 @@ export function Arena({
         </div>
       </footer>
 
-      {/* 4. ROUND WINNER OVERLAY (3-second break between rounds) */}
+      {/* 4. ROUND WINNER OVERLAY (Waits for both players to click Ready) */}
       {roomState.status === "round_over" && latestRound && (
         <div
-          role="status"
-          aria-live="polite"
-          className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
         >
           <div className="w-full max-w-xs rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl">
             <div className="text-4xl">{didIWinRound ? "🏆" : "⏳"}</div>
@@ -467,26 +471,50 @@ export function Arena({
             </h2>
             <p className="mt-1 text-xs text-neutral-300">{latestRound.reason}</p>
 
-            {/* Current Round Wins Scoreboard */}
+            {/* Current Match Scoreboard (Rounds + Word Points) */}
             <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-black/50 p-3">
               <div>
                 <p className="truncate text-[11px] font-bold text-sky-400">
-                  {currentPlayer.name}
+                  {currentPlayer.name} (You)
                 </p>
-                <p className="font-mono text-lg font-black">{currentPlayer.roundsWon} ★</p>
+                <p className="mt-0.5 font-mono text-xl font-black">
+                  {currentPlayer.roundsWon} <span className="text-xs font-normal text-neutral-400">/ {targetWins} ★</span>
+                </p>
+                <p className="font-mono text-[11px] text-neutral-400">{currentPlayer.score} word pts</p>
               </div>
               <div className="border-l border-white/10">
                 <p className="truncate text-[11px] font-bold text-emerald-400">
                   {opponent?.name || "Opponent"}
                 </p>
-                <p className="font-mono text-lg font-black">{opponent?.roundsWon || 0} ★</p>
+                <p className="mt-0.5 font-mono text-xl font-black">
+                  {opponent?.roundsWon || 0} <span className="text-xs font-normal text-neutral-400">/ {targetWins} ★</span>
+                </p>
+                <p className="font-mono text-[11px] text-neutral-400">{opponent?.score || 0} word pts</p>
               </div>
             </div>
 
-            {/* 3-second countdown */}
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold text-neutral-200">
-              <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
-              Next round in {nextRoundSeconds}s...
+            {/* Ready Status & Button */}
+            <div className="mt-4 space-y-2.5">
+              {isOpponentReady && !amIReady && (
+                <p className="rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300">
+                  ✓ {opponent?.name || "Opponent"} is ready!
+                </p>
+              )}
+
+              {amIReady ? (
+                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border border-sky-500/40 bg-sky-500/15 py-3 text-sm font-bold text-sky-300">
+                  <span className="h-2 w-2 rounded-full bg-sky-400 animate-ping" />
+                  Waiting for {opponent?.name || "Opponent"}...
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onReadyNextRound}
+                  className="w-full rounded-2xl bg-[#0ea5e9] py-3.5 text-sm font-black tracking-wide text-white shadow-lg transition active:scale-95 hover:bg-[#0284c7]"
+                >
+                  Ready for Round {roomState.currentRound + 1} →
+                </button>
+              )}
             </div>
           </div>
         </div>

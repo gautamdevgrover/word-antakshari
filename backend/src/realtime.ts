@@ -6,6 +6,7 @@ import {
   joinRoom,
   startMatch,
   submitWord,
+  readyNextRound,
   restartMatch,
   handleDisconnect,
 } from "./lib/gameEngine.js";
@@ -119,6 +120,16 @@ export function attachRealtime(server: HttpServer) {
         }
       }
     );
+
+    socket.on("round:ready", async ({ roomCode }: { roomCode: string }) => {
+      try {
+        const room = await readyNextRound(roomCode, socket.id, broadcastTimeout);
+        io.to(room.roomCode).emit("room:updated", room);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Failed to ready for next round";
+        socket.emit("game:error", { message });
+      }
+    });
 
     socket.on("game:rematch", async ({ roomCode }: { roomCode: string }) => {
       try {
