@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import type { Player, RoomState } from "../types/game";
 
 interface ArenaProps {
@@ -19,29 +19,78 @@ export function Arena({
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
+  const [caretPos, setCaretPos] = useState(0);
+  const [isFocused, setIsFocused] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number>(roomState.turnDurationSeconds);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+
   const inputRef = useRef<HTMLInputElement>(null);
-  const chatBottomRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLElement>(null);
+  const visibleTextRef = useRef<HTMLDivElement>(null);
+  const prevChainLenRef = useRef(roomState.wordChain.length);
+  const prevRoundRef = useRef(roomState.currentRound);
 
   const isMyTurn = roomState.currentTurnPlayerId === currentPlayer.id;
   const opponent = roomState.players.find((p) => p.id !== currentPlayer.id);
 
-  // Auto-scroll chat to bottom on new message or turn change
-  useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [roomState.wordChain.length, isMyTurn]);
+  const scrollChatToBottom = useCallback((smooth: boolean) => {
+    const el = chatContainerRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
+  }, []);
 
-  // Focus input when it becomes user's turn
+  // Lock Arena height to mobile visualViewport so the header never scrolls off-screen when keyboard is open
   useEffect(() => {
-    if (isMyTurn) {
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const syncViewport = () => {
+      setViewportHeight(vv.height);
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+      requestAnimationFrame(() => scrollChatToBottom(false));
+    };
+
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+    };
+  }, [scrollChatToBottom]);
+
+  // Clear input as soon as a word is accepted or round advances, without touching keyboard focus
+  useEffect(() => {
+    const chainGrew = roomState.wordChain.length > prevChainLenRef.current;
+    const roundChanged = roomState.currentRound !== prevRoundRef.current;
+
+    prevChainLenRef.current = roomState.wordChain.length;
+    prevRoundRef.current = roomState.currentRound;
+
+    if (chainGrew || roundChanged) {
       setWordInput("");
+      setCaretPos(0);
       onClearRejectedReason();
-      const timer = setTimeout(() => {
-        inputRef.current?.focus();
-      }, 100);
-      return () => clearTimeout(timer);
     }
-  }, [isMyTurn, onClearRejectedReason]);
+  }, [roomState.wordChain.length, roomState.currentRound, onClearRejectedReason]);
+
+  // Scroll chat to newest bubble smoothly when words or turn change
+  useEffect(() => {
+    scrollChatToBottom(true);
+  }, [roomState.wordChain.length, isMyTurn, scrollChatToBottom]);
+
+  // Keep visible text scrolled so caret remains visible on long words
+  useEffect(() => {
+    const el = visibleTextRef.current;
+    if (el) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, [wordInput, caretPos]);
 
   // Real-time countdown timer sync
   useEffect(() => {
@@ -58,35 +107,56 @@ export function Arena({
     return () => clearInterval(interval);
   }, [roomState.turnExpiresAt]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCurrentWord = useCallback(() => {
     if (!isMyTurn || !wordInput.trim()) return;
     onSubmitWord(wordInput.trim());
+  }, [isMyTurn, wordInput, onSubmitWord]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isMyTurn) {
+      return;
+    }
+    const raw = e.target.value;
+    const rawCaret = e.target.selectionStart ?? raw.length;
+    const sanitizedBeforeCaret = raw.slice(0, rawCaret).replace(/[^a-zA-Z]/g, "");
+    const sanitized = raw.replace(/[^a-zA-Z]/g, "").toLowerCase();
+
+    setWordInput(sanitized);
+    setCaretPos(Math.min(sanitized.length, sanitizedBeforeCaret.length));
+    if (rejectedReason) onClearRejectedReason();
+  };
+
+  const syncCaretFromInput = (el: HTMLInputElement) => {
+    const pos = el.selectionStart ?? wordInput.length;
+    setCaretPos(Math.min(wordInput.length, pos));
   };
 
   const maxTime = roomState.turnDurationSeconds || 15;
   const timerPercent = Math.min(100, Math.max(0, (timeLeft / maxTime) * 100));
 
-  // Determine required starting letter display
   const requiredLetter = roomState.requiredLetter
     ? roomState.requiredLetter.toUpperCase()
     : roomState.lastWord
     ? roomState.lastWord[roomState.lastWord.length - 1]?.toUpperCase() || ""
     : "";
 
-  const inputPlaceholder = requiredLetter
-    ? `Type a word start with ${requiredLetter}`
-    : "Type any word to start...";
+  const inputPlaceholder = isMyTurn
+    ? requiredLetter
+      ? `Type a word start with ${requiredLetter}`
+      : "Type any word to start..."
+    : `Waiting for ${opponent?.name || "Opponent"}...`;
 
-  // Star ratings for match rounds
   const totalStars = roomState.totalRounds || 3;
   const wonCount = currentPlayer.roundsWon || 0;
 
   return (
-    <div className="flex h-dvh w-full flex-col bg-neutral-950 select-none overflow-hidden">
+    <div
+      className="fixed inset-x-0 top-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
+      style={{ height: viewportHeight ? `${viewportHeight}px` : "100dvh" }}
+    >
       {/* 1. TOP HEADER (Dark bar with circular timer, 3 stars, and score) */}
-      <header className="relative bg-black px-4 py-2.5 text-white z-20 flex items-center justify-between shadow-md">
-        {/* Left: Circular Countdown Timer */}
+      <header className="relative bg-black px-4 py-2.5 text-white z-20 flex items-center justify-between shadow-md shrink-0">
+        {/* Left: Circular Countdown Timer + Round indicator */}
         <div className="flex items-center gap-2">
           <div className="relative flex h-10 w-10 items-center justify-center">
             <svg className="h-10 w-10 -rotate-90 transform" viewBox="0 0 36 36">
@@ -117,8 +187,8 @@ export function Arena({
               {Math.round(timerPercent)}%
             </span>
           </div>
-          <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider hidden sm:inline">
-            Round {roomState.currentRound}/{roomState.totalRounds}
+          <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
+            R{roomState.currentRound}/{roomState.totalRounds}
           </span>
         </div>
 
@@ -155,11 +225,7 @@ export function Arena({
         <div className="absolute bottom-0 left-0 h-[3px] w-full bg-neutral-900">
           <div
             className={`h-full transition-all duration-150 ease-linear ${
-              timeLeft <= 4
-                ? "bg-rose-500"
-                : timeLeft <= 7
-                ? "bg-amber-400"
-                : "bg-amber-400"
+              timeLeft <= 4 ? "bg-rose-500" : "bg-amber-400"
             }`}
             style={{ width: `${timerPercent}%` }}
           />
@@ -167,15 +233,20 @@ export function Arena({
       </header>
 
       {/* 2. CHAT STREAM (Honeycomb hexagon background) */}
-      <main className="honeycomb-bg flex-1 overflow-y-auto px-4 py-6 space-y-4">
+      <main
+        ref={chatContainerRef}
+        className="honeycomb-bg flex-1 overflow-y-auto overscroll-contain px-4 py-5 space-y-4"
+      >
         {roomState.wordChain.length === 0 ? (
-          <div className="my-auto flex flex-col items-center justify-center text-center py-16 opacity-80">
+          <div className="my-auto flex flex-col items-center justify-center text-center py-12 opacity-85">
             <div className="rounded-2xl bg-white/90 px-4 py-3 shadow-xs border border-neutral-200">
               <p className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
                 Round {roomState.currentRound} Started!
               </p>
               <p className="mt-1 text-sm text-neutral-600">
-                {isMyTurn ? "You lead this round! Send any valid word." : `Waiting for ${opponent?.name || "opponent"} to start.`}
+                {isMyTurn
+                  ? "You lead this round! Send any valid word."
+                  : `Waiting for ${opponent?.name || "opponent"} to start.`}
               </p>
             </div>
           </div>
@@ -184,13 +255,11 @@ export function Arena({
             const isMe = entry.playerId === currentPlayer.id;
 
             if (isMe) {
-              // RIGHT BUBBLE: Blue speech bubble pointing to blue user avatar
               return (
                 <div key={index} className="flex items-center justify-end gap-2.5">
                   <div className="flex flex-col items-end">
                     <div className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-base font-semibold text-white shadow-sm">
                       {entry.word}
-                      {/* Triangle tail pointing right */}
                       <span className="absolute -right-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-[#0284c7]" />
                     </div>
                     <span className="mt-0.5 text-[10px] font-bold text-neutral-500 mr-2">
@@ -198,7 +267,6 @@ export function Arena({
                     </span>
                   </div>
 
-                  {/* Player Avatar (Right) */}
                   <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-sky-500 bg-sky-100 shadow-xs">
                     <svg className="h-6 w-6 text-sky-700" fill="currentColor" viewBox="0 0 24 24">
                       <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
@@ -206,30 +274,27 @@ export function Arena({
                   </div>
                 </div>
               );
-            } else {
-              // LEFT BUBBLE: Green speech bubble pointing to green avatar
-              return (
-                <div key={index} className="flex items-center justify-start gap-2.5">
-                  {/* Opponent Avatar (Left) */}
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-100 shadow-xs">
-                    <svg className="h-6 w-6 text-emerald-700" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
-                    </svg>
-                  </div>
-
-                  <div className="flex flex-col items-start">
-                    <div className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-base font-semibold text-white shadow-sm">
-                      {entry.word}
-                      {/* Triangle tail pointing left */}
-                      <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-[#059669]" />
-                    </div>
-                    <span className="mt-0.5 text-[10px] font-bold text-neutral-500 ml-2">
-                      +{entry.score} pts
-                    </span>
-                  </div>
-                </div>
-              );
             }
+
+            return (
+              <div key={index} className="flex items-center justify-start gap-2.5">
+                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-100 shadow-xs">
+                  <svg className="h-6 w-6 text-emerald-700" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
+                  </svg>
+                </div>
+
+                <div className="flex flex-col items-start">
+                  <div className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-base font-semibold text-white shadow-sm">
+                    {entry.word}
+                    <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-[#059669]" />
+                  </div>
+                  <span className="mt-0.5 text-[10px] font-bold text-neutral-500 ml-2">
+                    +{entry.score} pts
+                  </span>
+                </div>
+              </div>
+            );
           })
         )}
 
@@ -251,51 +316,102 @@ export function Arena({
             </div>
           </div>
         )}
-
-        <div ref={chatBottomRef} />
       </main>
 
-      {/* 3. BOTTOM INPUT BAR (Dark bar with serif letter, white input, and circular cyan send button) */}
-      <footer className="relative bg-black px-3 py-2 sm:py-3 shadow-2xl border-t border-neutral-900 z-30">
-        {/* Floating Rejected Toast */}
+      {/* 3. BOTTOM INPUT BAR (No <form>, always enabled input so mobile keyboard never flickers, type="password" overlay suppresses mobile word suggestions) */}
+      <footer className="relative bg-black px-3 py-2 sm:py-3 shadow-2xl border-t border-neutral-900 z-30 shrink-0">
         {rejectedReason && (
           <div className="absolute -top-11 left-4 right-4 rounded-xl bg-rose-600 px-3 py-2 text-center text-xs font-bold text-white shadow-lg animate-shake">
             ⚠️ {rejectedReason}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5">
           {/* Starting Letter Badge on Left */}
-          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-neutral-900 text-white shadow-xs">
+          <div
+            className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg shadow-xs transition-colors ${
+              isMyTurn ? "bg-neutral-800 text-white" : "bg-neutral-900 text-neutral-500"
+            }`}
+          >
             <span className="font-serif text-2xl font-black tracking-tight">
               {requiredLetter || "★"}
             </span>
           </div>
 
-          {/* White Input Box - Configured to PREVENT AUTOCOMPLETE & SPELL SUGGESTIONS */}
-          <input
-            ref={inputRef}
-            type="text"
-            name="word_input_no_autofill"
-            disabled={!isMyTurn}
-            value={wordInput}
-            onChange={(e) => {
-              setWordInput(e.target.value.toLowerCase());
-              if (rejectedReason) onClearRejectedReason();
-            }}
-            placeholder={isMyTurn ? inputPlaceholder : `${opponent?.name || "Opponent"} is typing...`}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            data-lpignore="true"
-            data-form-type="other"
-            className="flex-1 rounded-md bg-white px-3.5 py-2.5 text-base font-medium text-neutral-950 placeholder:text-neutral-400 focus:outline-none disabled:bg-neutral-200 disabled:text-neutral-500 shadow-inner"
-          />
+          {/* Input Container: visible word layer + transparent password input overlay */}
+          <div
+            onClick={() => inputRef.current?.focus()}
+            className={`relative flex flex-1 items-center rounded-md px-3.5 py-2.5 shadow-inner min-h-[44px] cursor-text overflow-hidden transition-colors ${
+              isMyTurn ? "bg-white" : "bg-neutral-100"
+            }`}
+          >
+            {/* Visible Text / Placeholder */}
+            <div
+              ref={visibleTextRef}
+              className="pointer-events-none flex items-center w-full overflow-x-auto whitespace-nowrap text-base font-medium select-none"
+            >
+              {wordInput ? (
+                <span className="text-neutral-950 flex items-center">
+                  <span>{wordInput.slice(0, caretPos)}</span>
+                  {isFocused && (
+                    <span className="inline-block w-[2px] h-5 bg-[#0284c7] animate-pulse" />
+                  )}
+                  <span>{wordInput.slice(caretPos)}</span>
+                </span>
+              ) : (
+                <span className="text-neutral-400 truncate flex items-center">
+                  {isFocused && isMyTurn && (
+                    <span className="inline-block w-[2px] h-5 bg-[#0284c7] mr-[1px] animate-pulse" />
+                  )}
+                  <span>{inputPlaceholder}</span>
+                </span>
+              )}
+            </div>
 
-          {/* Send Button: Circular Blue/Cyan with Paper Airplane Icon */}
+            {/*
+              Using type="password" with transparent text disables mobile OS keyboard
+              predictive text, spellcheck, and word-suggestion bars on Android/iOS,
+              while keeping the input continuously enabled so the keyboard never
+              disappears or jumps between turns.
+            */}
+            <input
+              ref={inputRef}
+              type="password"
+              name="word_chain_entry"
+              value={wordInput}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => setIsFocused(false)}
+              onChange={handleInputChange}
+              onSelect={(e) => syncCaretFromInput(e.currentTarget)}
+              onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
+              onClick={(e) => syncCaretFromInput(e.currentTarget)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submitCurrentWord();
+                }
+              }}
+              enterKeyHint="send"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-form-type="other"
+              aria-label={inputPlaceholder}
+              style={{ WebkitTextFillColor: "transparent" }}
+              className="absolute inset-0 h-full w-full bg-transparent text-transparent caret-transparent text-base focus:outline-none cursor-text"
+            />
+          </div>
+
+          {/* Send Button: keeps input focused on tap so mobile keyboard stays open */}
           <button
-            type="submit"
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={submitCurrentWord}
             disabled={!isMyTurn || !wordInput.trim()}
             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#0ea5e9] text-white shadow-md transition active:scale-90 disabled:opacity-40 hover:bg-[#0284c7]"
             aria-label="Send Word"
@@ -308,7 +424,7 @@ export function Arena({
               <path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" />
             </svg>
           </button>
-        </form>
+        </div>
       </footer>
     </div>
   );

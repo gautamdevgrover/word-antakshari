@@ -22,11 +22,11 @@ async function testTimeoutAndPersistence() {
 
   // Create & join room
   const createPromise = new Promise<any>((res) => socket1.on("room:created", res));
-  socket1.emit("room:create", { playerName: "Gautam" });
+  socket1.emit("room:create", { playerName: "Player1" });
   const { room, player: p1 } = await createPromise;
 
   const joinPromise = new Promise<any>((res) => socket2.on("room:joined", res));
-  socket2.emit("room:join", { roomCode: room.roomCode, playerName: "Sister" });
+  socket2.emit("room:join", { roomCode: room.roomCode, playerName: "Player2" });
   await joinPromise;
 
   // Start game

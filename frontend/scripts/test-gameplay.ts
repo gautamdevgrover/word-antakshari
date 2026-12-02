@@ -24,13 +24,13 @@ function waitForRejection(socket: any): Promise<any> {
 async function runGameplayTest() {
   console.log("--- Starting Word Antakshari Live Gameplay Integration Test ---");
 
-  // Create Socket 1 (Gautam - Host)
+  // Create Socket 1 (Player1 - Host)
   const socket1 = io(base, {
     transports: ["websocket"],
     extraHeaders: { Origin: base },
   });
 
-  // Create Socket 2 (Sister - Player 2)
+  // Create Socket 2 (Player2 - Challenger)
   const socket2 = io(base, {
     transports: ["websocket"],
     extraHeaders: { Origin: base },
@@ -46,12 +46,12 @@ async function runGameplayTest() {
   const createPromise = new Promise<{ room: any; player: any }>((resolve) => {
     socket1.once("room:created", resolve);
   });
-  socket1.emit("room:create", { playerName: "Gautam" });
+  socket1.emit("room:create", { playerName: "Player1" });
   const { room: createdRoom, player: player1 } = await createPromise;
 
   assert.ok(createdRoom.roomCode, "Room code should exist");
   assert.equal(createdRoom.roomCode.length, 5, "Room code should be 5 characters");
-  assert.equal(player1.name, "Gautam");
+  assert.equal(player1.name, "Player1");
   assert.equal(createdRoom.status, "waiting");
   console.log(`PASS: Room created with code "${createdRoom.roomCode}" by ${player1.name}.`);
 
@@ -59,12 +59,12 @@ async function runGameplayTest() {
   const joinPromise = new Promise<{ room: any; player: any }>((resolve) => {
     socket2.once("room:joined", resolve);
   });
-  socket2.emit("room:join", { roomCode: createdRoom.roomCode, playerName: "Sister" });
+  socket2.emit("room:join", { roomCode: createdRoom.roomCode, playerName: "Player2" });
   const { room: joinedRoom, player: player2 } = await joinPromise;
 
-  assert.equal(player2.name, "Sister");
+  assert.equal(player2.name, "Player2");
   assert.equal(joinedRoom.players.length, 2, "Room should have 2 players");
-  console.log(`PASS: Player 2 ("Sister") joined room "${createdRoom.roomCode}".`);
+  console.log(`PASS: Player 2 ("Player2") joined room "${createdRoom.roomCode}".`);
 
   // Step 3: P1 starts match
   const matchStartPromise = new Promise<any>((resolve) => {
@@ -83,7 +83,7 @@ async function runGameplayTest() {
   assert.equal(activeRoom.currentRound, 1);
   assert.equal(activeRoom.currentTurnPlayerId, player1.id);
   assert.equal(activeRoom.requiredLetter, null, "First turn has no required letter");
-  console.log("PASS: Match started, Round 1 active, Gautam's turn.");
+  console.log("PASS: Match started, Round 1 active, Player1's turn.");
 
   // Step 4: P1 submits "apple"
   const p1WordPromise = waitForWord(socket1, "apple");

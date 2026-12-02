@@ -118,7 +118,7 @@ export function Lobby({
                   d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
                 />
               </svg>
-              {copied ? "Link Copied!" : "Invite Sister / Share Link"}
+              {copied ? "Link Copied!" : "Invite Friend / Share Link"}
             </button>
           </div>
         </header>
@@ -204,7 +204,7 @@ export function Lobby({
             )
           ) : (
             <div className="rounded-xl bg-emerald-50 py-3 text-center text-xs font-semibold text-emerald-900/80">
-              Share the room code or link above so your sister can join!
+              Share the room code or link above so your friend can join!
             </div>
           )}
 
@@ -255,7 +255,7 @@ export function Lobby({
             type="text"
             required
             maxLength={18}
-            placeholder="e.g. Gautam or Di"
+            placeholder="e.g. Alex"
             value={playerName}
             onChange={(e) => handleNameChange(e.target.value)}
             className="mt-2 w-full rounded-xl border border-emerald-900/20 bg-emerald-50/30 px-3.5 py-3 text-base font-semibold text-emerald-950 placeholder:text-emerald-950/40 focus:border-emerald-700 focus:bg-white focus:outline-none"
@@ -298,7 +298,7 @@ export function Lobby({
               Create New Room 🎮
             </button>
             <p className="text-center text-xs text-emerald-900/60">
-              Creates a private room and generates a code/link to share with your sister.
+              Creates a private room and generates a code/link to share with a friend.
             </p>
           </form>
         ) : (
