@@ -132,40 +132,40 @@ export function Lobby({
             </h2>
             <div className="mt-3 space-y-2.5">
               {/* Player 1 (Host) */}
-              <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-800 text-xs font-bold text-white">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-xs font-bold text-white">
                     P1
                   </span>
-                  <div>
-                    <span className="font-semibold text-emerald-950">
+                  <div className="flex items-center min-w-0">
+                    <span className="font-semibold text-emerald-950 truncate">
                       {player1?.name}
                     </span>
                     {player1?.id === currentPlayer?.id && (
-                      <span className="ml-2 text-xs font-medium text-emerald-700">(You)</span>
+                      <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">(You)</span>
                     )}
                   </div>
                 </div>
-                <span className="rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+                <span className="shrink-0 rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
                   Host
                 </span>
               </div>
 
               {/* Player 2 (Challenger) */}
               {hasTwoPlayers && player2 ? (
-                <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">
                       P2
                     </span>
-                    <div>
-                      <span className="font-semibold text-emerald-950">{player2.name}</span>
+                    <div className="flex items-center min-w-0">
+                      <span className="font-semibold text-emerald-950 truncate">{player2.name}</span>
                       {player2.id === currentPlayer?.id && (
-                        <span className="ml-2 text-xs font-medium text-emerald-700">(You)</span>
+                        <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">(You)</span>
                       )}
                     </div>
                   </div>
-                  <span className="rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+                  <span className="shrink-0 rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
                     Ready
                   </span>
                 </div>

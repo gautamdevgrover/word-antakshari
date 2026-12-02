@@ -166,10 +166,10 @@ export function Arena({
       className="fixed inset-x-0 top-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
       style={{ height: viewportHeight ? `${viewportHeight}px` : "100dvh" }}
     >
-      {/* 1. TOP HEADER (Dark bar with circular timer, 3 stars, and score) */}
-      <header className="relative bg-black px-4 py-2.5 text-white z-20 flex items-center justify-between shadow-md shrink-0">
+      {/* 1. TOP HEADER (Dark bar with circular timer, round stars, and scores) */}
+      <header className="relative bg-black px-3 py-2 text-white z-20 flex items-center justify-between gap-2 shadow-md shrink-0">
         {/* Left: Circular Countdown Timer + Round indicator */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div className="relative flex h-10 w-10 items-center justify-center">
             <svg className="h-10 w-10 -rotate-90 transform" viewBox="0 0 36 36">
               <path
@@ -205,7 +205,7 @@ export function Arena({
         </div>
 
         {/* Center: Match Round Wins (You vs Opponent) */}
-        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-neutral-900/90 px-3 py-1">
+        <div className="flex items-center gap-1.5 shrink-0 rounded-full border border-white/10 bg-neutral-900/90 px-2.5 py-1">
           <div className="flex items-center gap-0.5" title="Your round wins">
             {Array.from({ length: targetWins }).map((_, i) => (
               <span
@@ -237,14 +237,23 @@ export function Arena({
           </div>
         </div>
 
-        {/* Right: Word Points */}
-        <div className="text-right">
-          <div className="font-mono text-xs font-black text-sky-400">
-            You: {currentPlayer.score} <span className="text-neutral-500 font-normal">pts</span>
+        {/* Right: Word Points (only player name truncates; score never truncates) */}
+        <div className="flex flex-col items-end min-w-0 flex-1 max-w-[145px] sm:max-w-[180px]">
+          <div className="flex items-center justify-end gap-1 w-full text-xs leading-tight">
+            <span className="truncate font-semibold text-sky-300">You</span>
+            <span className="shrink-0 font-mono font-black text-sky-400">
+              {currentPlayer.score}
+            </span>
+            <span className="shrink-0 text-[10px] text-neutral-500">pts</span>
           </div>
-          <div className="font-mono text-[11px] font-bold text-emerald-400 truncate max-w-[95px]">
-            {opponent?.name || "Opp"}: {opponent?.score || 0}{" "}
-            <span className="text-neutral-500 font-normal">pts</span>
+          <div className="mt-0.5 flex items-center justify-end gap-1 w-full text-[11px] leading-tight">
+            <span className="truncate font-medium text-emerald-300">
+              {opponent?.name || "Opp"}
+            </span>
+            <span className="shrink-0 font-mono font-black text-emerald-400">
+              {opponent?.score || 0}
+            </span>
+            <span className="shrink-0 text-[10px] text-neutral-500">pts</span>
           </div>
         </div>
 
@@ -284,8 +293,8 @@ export function Arena({
             if (isMe) {
               return (
                 <div key={index} className="flex items-center justify-end gap-2.5">
-                  <div className="flex flex-col items-end">
-                    <div className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-base font-semibold text-white shadow-sm">
+                  <div className="flex flex-col items-end max-w-[75%]">
+                    <div className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-base font-semibold text-white shadow-sm break-words max-w-full">
                       {entry.word}
                       <span className="absolute -right-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-[#0284c7]" />
                     </div>
@@ -311,8 +320,8 @@ export function Arena({
                   </svg>
                 </div>
 
-                <div className="flex flex-col items-start">
-                  <div className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-base font-semibold text-white shadow-sm">
+                <div className="flex flex-col items-start max-w-[75%]">
+                  <div className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-base font-semibold text-white shadow-sm break-words max-w-full">
                     {entry.word}
                     <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-[#059669]" />
                   </div>
