@@ -22,6 +22,7 @@ export function Arena({
   const [caretPos, setCaretPos] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number>(roomState.turnDurationSeconds);
+  const [nextRoundSeconds, setNextRoundSeconds] = useState<number>(3);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -94,7 +95,10 @@ export function Arena({
 
   // Real-time countdown timer sync
   useEffect(() => {
-    if (!roomState.turnExpiresAt) return;
+    if (!roomState.turnExpiresAt) {
+      setTimeLeft(0);
+      return;
+    }
 
     const updateRemaining = () => {
       const remainingMs = roomState.turnExpiresAt! - Date.now();
@@ -106,6 +110,20 @@ export function Arena({
     const interval = setInterval(updateRemaining, 100);
     return () => clearInterval(interval);
   }, [roomState.turnExpiresAt]);
+
+  // 3-second inter-round countdown sync
+  useEffect(() => {
+    if (roomState.status !== "round_over" || !roomState.nextRoundStartsAt) return;
+
+    const updateCountdown = () => {
+      const remainingMs = roomState.nextRoundStartsAt! - Date.now();
+      setNextRoundSeconds(Math.max(0, Math.ceil(remainingMs / 1000)));
+    };
+
+    updateCountdown();
+    const interval = setInterval(updateCountdown, 100);
+    return () => clearInterval(interval);
+  }, [roomState.status, roomState.nextRoundStartsAt]);
 
   const submitCurrentWord = useCallback(() => {
     if (!isMyTurn || !wordInput.trim()) return;
@@ -140,14 +158,19 @@ export function Arena({
     ? roomState.lastWord[roomState.lastWord.length - 1]?.toUpperCase() || ""
     : "";
 
-  const inputPlaceholder = isMyTurn
-    ? requiredLetter
-      ? `Type a word start with ${requiredLetter}`
-      : "Type any word to start..."
-    : `Waiting for ${opponent?.name || "Opponent"}...`;
+  const inputPlaceholder =
+    roomState.status !== "active"
+      ? "Round complete..."
+      : isMyTurn
+      ? requiredLetter
+        ? `Type a word start with ${requiredLetter}`
+        : "Type any word to start..."
+      : `Waiting for ${opponent?.name || "Opponent"}...`;
 
   const totalStars = roomState.totalRounds || 3;
   const wonCount = currentPlayer.roundsWon || 0;
+  const latestRound = roomState.roundHistory[roomState.roundHistory.length - 1];
+  const didIWinRound = latestRound?.winnerId === currentPlayer.id;
 
   return (
     <div
@@ -299,7 +322,7 @@ export function Arena({
         )}
 
         {/* Typing indicator when it's opponent's turn */}
-        {!isMyTurn && (
+        {roomState.status === "active" && !isMyTurn && (
           <div className="flex items-center gap-2.5 pt-1 animate-pulse">
             <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-100 shadow-xs">
               <svg className="h-6 w-6 text-emerald-700" fill="currentColor" viewBox="0 0 24 24">
@@ -426,6 +449,48 @@ export function Arena({
           </button>
         </div>
       </footer>
+
+      {/* 4. ROUND WINNER OVERLAY (3-second break between rounds) */}
+      {roomState.status === "round_over" && latestRound && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-xs rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl">
+            <div className="text-4xl">{didIWinRound ? "🏆" : "⏳"}</div>
+            <p className="mt-2 text-xs font-bold tracking-widest text-amber-400 uppercase">
+              Round {latestRound.roundNumber} Complete
+            </p>
+            <h2 className="mt-1 text-xl font-black">
+              {didIWinRound ? "You Won This Round!" : `${latestRound.winnerName} Won!`}
+            </h2>
+            <p className="mt-1 text-xs text-neutral-300">{latestRound.reason}</p>
+
+            {/* Current Round Wins Scoreboard */}
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-black/50 p-3">
+              <div>
+                <p className="truncate text-[11px] font-bold text-sky-400">
+                  {currentPlayer.name}
+                </p>
+                <p className="font-mono text-lg font-black">{currentPlayer.roundsWon} ★</p>
+              </div>
+              <div className="border-l border-white/10">
+                <p className="truncate text-[11px] font-bold text-emerald-400">
+                  {opponent?.name || "Opponent"}
+                </p>
+                <p className="font-mono text-lg font-black">{opponent?.roundsWon || 0} ★</p>
+              </div>
+            </div>
+
+            {/* 3-second countdown */}
+            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold text-neutral-200">
+              <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+              Next round in {nextRoundSeconds}s...
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

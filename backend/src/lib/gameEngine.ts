@@ -14,6 +14,7 @@ import type { Player, RoomState } from "./types.js";
 
 const CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const DEFAULT_TURN_SECONDS = 45;
+const ROUND_BREAK_MS = 3000;
 const TARGET_WINS = 2; // Best of 3
 
 const roomTimers = new Map<string, NodeJS.Timeout>();
@@ -65,6 +66,7 @@ export async function createRoom(
     requiredLetter: null,
     lastWord: null,
     turnExpiresAt: null,
+    nextRoundStartsAt: null,
     turnDurationSeconds: DEFAULT_TURN_SECONDS,
     roundHistory: [],
     wordChain: [],
@@ -149,6 +151,7 @@ export async function startMatch(
     p.roundsWon = 0;
   });
   room.roundHistory = [];
+  room.wordChain = [];
   const firstPlayer = room.players[0];
   if (!firstPlayer) {
     throw new Error("No players in room.");
@@ -156,6 +159,7 @@ export async function startMatch(
   room.currentTurnPlayerId = firstPlayer.id;
   room.requiredLetter = null; // First player can pick any starting word
   room.lastWord = null;
+  room.nextRoundStartsAt = null;
   room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
 
   await saveRoomState(room);
@@ -293,34 +297,65 @@ export async function handleTurnTimeout(
   if (winningPlayer.roundsWon >= room.targetWins) {
     room.status = "game_over";
     room.turnExpiresAt = null;
+    room.nextRoundStartsAt = null;
     room.currentTurnPlayerId = null;
     await saveRoomState(room);
     await persistMatchResult(room);
     return room;
   }
 
-  // Advance to next round
-  room.currentRound += 1;
-  await clearUsedWords(code);
-  room.wordChain = [];
-
-  // Alternate starting player
-  const startingIndex = (room.currentRound - 1) % room.players.length;
-  const startingPlayer = room.players[startingIndex];
-  if (!startingPlayer) return null;
-  room.currentTurnPlayerId = startingPlayer.id;
-  room.requiredLetter = null;
-  room.lastWord = null;
-  room.status = "active";
-  room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
+  // Enter 3-second round-over pause so both players see who won the round
+  room.status = "round_over";
+  room.turnExpiresAt = null;
+  room.currentTurnPlayerId = null;
+  room.nextRoundStartsAt = Date.now() + ROUND_BREAK_MS;
 
   await saveRoomState(room);
 
   if (onNextRoundTimeout) {
-    scheduleTurnTimeout(code, room.turnDurationSeconds * 1000, onNextRoundTimeout);
+    scheduleNextRound(code, ROUND_BREAK_MS, onNextRoundTimeout);
   }
 
   return room;
+}
+
+export function scheduleNextRound(
+  roomCode: string,
+  delayMs: number,
+  onRoundStart: (room: RoomState) => void
+): void {
+  clearRoomTimer(roomCode);
+  const timer = setTimeout(async () => {
+    try {
+      const code = roomCode.trim().toUpperCase();
+      const room = await getRoomState(code);
+      if (!room || room.status !== "round_over") return;
+
+      room.currentRound += 1;
+      await clearUsedWords(code);
+      room.wordChain = [];
+
+      // Alternate starting player
+      const startingIndex = (room.currentRound - 1) % room.players.length;
+      const startingPlayer = room.players[startingIndex];
+      if (!startingPlayer) return;
+
+      room.currentTurnPlayerId = startingPlayer.id;
+      room.requiredLetter = null;
+      room.lastWord = null;
+      room.status = "active";
+      room.nextRoundStartsAt = null;
+      room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
+
+      await saveRoomState(room);
+      scheduleTurnTimeout(code, room.turnDurationSeconds * 1000, onRoundStart);
+      onRoundStart(room);
+    } catch (err) {
+      console.error(`Error starting next round for room ${roomCode}:`, err);
+    }
+  }, delayMs);
+
+  roomTimers.set(roomCode.toUpperCase(), timer);
 }
 
 export async function restartMatch(
@@ -347,6 +382,7 @@ export async function restartMatch(
   room.currentTurnPlayerId = firstPlayer.id;
   room.requiredLetter = null;
   room.lastWord = null;
+  room.nextRoundStartsAt = null;
   room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
 
   await saveRoomState(room);

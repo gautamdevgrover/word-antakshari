@@ -45,7 +45,7 @@ async function testTimeoutAndPersistence() {
 
   const finalRoom = await Promise.race([
     gameOverPromise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("Match did not finish within timeout period")), 150000)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("Match did not finish within timeout period")), 160000)),
   ]);
 
   assert.equal(finalRoom.status, "game_over");

@@ -36,6 +36,7 @@ export interface RoomState {
   requiredLetter: string | null;
   lastWord: string | null;
   turnExpiresAt: number | null;
+  nextRoundStartsAt?: number | null;
   turnDurationSeconds: number;
   roundHistory: RoundResult[];
   wordChain: WordEntry[];
