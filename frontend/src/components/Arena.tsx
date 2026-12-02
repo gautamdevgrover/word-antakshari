@@ -1,39 +1,85 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  isSoundMuted,
+  setSoundMuted,
+  unlockAudio,
+  playMatchStart,
+  playWordAccepted,
+  playWordRejected,
+  playTick,
+  playTurnTimeout,
+} from "../lib/sound";
 import type { Player, RoomState } from "../types/game";
 
 interface ArenaProps {
   roomState: RoomState;
   currentPlayer: Player;
   rejectedReason: string | null;
+  rejectedId: number | null;
+  lastAcceptedWord: {
+    word: string;
+    score: number;
+    nextLetter: string;
+    playerId: string;
+    playerName: string;
+    id: number;
+  } | null;
   onSubmitWord: (word: string) => void;
-  onReadyNextRound: () => void;
   onClearRejectedReason: () => void;
+}
+
+function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, totalSeconds);
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 export function Arena({
   roomState,
   currentPlayer,
   rejectedReason,
+  rejectedId,
+  lastAcceptedWord,
   onSubmitWord,
-  onReadyNextRound,
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
   const [caretPos, setCaretPos] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
-  const [timeLeft, setTimeLeft] = useState<number>(roomState.turnDurationSeconds);
+  const [muted, setMuted] = useState(false);
+  const [turnTimeLeft, setTurnTimeLeft] = useState<number>(roomState.turnDurationSeconds);
+  const [matchTimeLeft, setMatchTimeLeft] = useState<number>(roomState.matchDurationSeconds);
+  const [eventBanner, setEventBanner] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const chatContainerRef = useRef<HTMLElement>(null);
   const visibleTextRef = useRef<HTMLDivElement>(null);
   const prevChainLenRef = useRef(roomState.wordChain.length);
-  const prevRoundRef = useRef(roomState.currentRound);
+  const prevStatusRef = useRef<string | null>(null);
+  const lastAcceptedIdRef = useRef<number | null>(null);
+  const lastRejectedIdRef = useRef<number | null>(null);
+  const lastEventTsRef = useRef<number | null>(null);
+  const lastTickTurnSecRef = useRef<number | null>(null);
+  const lastTickMatchSecRef = useRef<number | null>(null);
 
   const isMyTurn = roomState.currentTurnPlayerId === currentPlayer.id;
   const opponent = roomState.players.find((p) => p.id !== currentPlayer.id);
+
+  // Sync mute state on mount
+  useEffect(() => {
+    setMuted(isSoundMuted());
+  }, []);
+
+  const toggleMute = () => {
+    unlockAudio();
+    const next = !muted;
+    setMuted(next);
+    setSoundMuted(next);
+  };
 
   const scrollChatToBottom = useCallback((smooth: boolean) => {
     const el = chatContainerRef.current;
@@ -44,7 +90,7 @@ export function Arena({
     });
   }, []);
 
-  // Lock Arena height to mobile visualViewport so the header never scrolls off-screen when keyboard is open
+  // Lock Arena height to mobile visualViewport
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -66,22 +112,62 @@ export function Arena({
     };
   }, [scrollChatToBottom]);
 
-  // Clear input as soon as a word is accepted or round advances, without touching keyboard focus
+  // Play match start chime when entering active status (including rematch)
   useEffect(() => {
-    const chainGrew = roomState.wordChain.length > prevChainLenRef.current;
-    const roundChanged = roomState.currentRound !== prevRoundRef.current;
+    if (
+      roomState.status === "active" &&
+      prevStatusRef.current !== "active"
+    ) {
+      playMatchStart();
+      setWordInput("");
+      setCaretPos(0);
+      setEventBanner(null);
+      lastTickTurnSecRef.current = null;
+      lastTickMatchSecRef.current = null;
+    }
+    prevStatusRef.current = roomState.status;
+  }, [roomState.status]);
 
-    prevChainLenRef.current = roomState.wordChain.length;
-    prevRoundRef.current = roomState.currentRound;
-
-    if (chainGrew || roundChanged) {
+  // Clear input as soon as a word is accepted, without touching keyboard focus
+  useEffect(() => {
+    if (roomState.wordChain.length > prevChainLenRef.current) {
       setWordInput("");
       setCaretPos(0);
       onClearRejectedReason();
+      lastTickTurnSecRef.current = null;
     }
-  }, [roomState.wordChain.length, roomState.currentRound, onClearRejectedReason]);
+    prevChainLenRef.current = roomState.wordChain.length;
+  }, [roomState.wordChain.length, onClearRejectedReason]);
 
-  // Scroll chat to newest bubble smoothly when words or turn change
+  // Sound on word accepted
+  useEffect(() => {
+    if (!lastAcceptedWord || lastAcceptedWord.id === lastAcceptedIdRef.current) return;
+    lastAcceptedIdRef.current = lastAcceptedWord.id;
+    playWordAccepted(lastAcceptedWord.playerId === currentPlayer.id);
+  }, [lastAcceptedWord, currentPlayer.id]);
+
+  // Sound + vibrate on word rejected
+  useEffect(() => {
+    if (!rejectedId || rejectedId === lastRejectedIdRef.current) return;
+    lastRejectedIdRef.current = rejectedId;
+    playWordRejected();
+  }, [rejectedId]);
+
+  // Sound + banner on server turn timeout event
+  useEffect(() => {
+    const ev = roomState.lastEvent;
+    if (!ev || ev.timestamp === lastEventTsRef.current) return;
+    lastEventTsRef.current = ev.timestamp;
+
+    if (ev.type === "turn_timeout") {
+      playTurnTimeout();
+      setEventBanner(ev.message);
+      const timer = setTimeout(() => setEventBanner(null), 3500);
+      return () => clearTimeout(timer);
+    }
+  }, [roomState.lastEvent]);
+
+  // Scroll chat to newest bubble smoothly
   useEffect(() => {
     scrollChatToBottom(true);
   }, [roomState.wordChain.length, isMyTurn, scrollChatToBottom]);
@@ -94,31 +180,70 @@ export function Arena({
     }
   }, [wordInput, caretPos]);
 
-  // Real-time countdown timer sync
+  // Real-time Turn Countdown + Tick sound on last 5 seconds of your turn
   useEffect(() => {
-    if (!roomState.turnExpiresAt) {
-      setTimeLeft(0);
+    if (roomState.status !== "active" || !roomState.turnExpiresAt) {
+      setTurnTimeLeft(0);
       return;
     }
 
-    const updateRemaining = () => {
+    const updateTurn = () => {
       const remainingMs = roomState.turnExpiresAt! - Date.now();
       const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
-      setTimeLeft(seconds);
+      setTurnTimeLeft(seconds);
+
+      if (
+        isMyTurn &&
+        seconds >= 1 &&
+        seconds <= 5 &&
+        lastTickTurnSecRef.current !== seconds
+      ) {
+        lastTickTurnSecRef.current = seconds;
+        playTick(seconds <= 3);
+      }
     };
 
-    updateRemaining();
-    const interval = setInterval(updateRemaining, 100);
+    updateTurn();
+    const interval = setInterval(updateTurn, 100);
     return () => clearInterval(interval);
-  }, [roomState.turnExpiresAt]);
+  }, [roomState.status, roomState.turnExpiresAt, isMyTurn]);
+
+  // Real-time Match Countdown + Tick sound on final 5 seconds of the match
+  useEffect(() => {
+    if (roomState.status !== "active" || !roomState.matchEndsAt) {
+      setMatchTimeLeft(roomState.status === "game_over" ? 0 : roomState.matchDurationSeconds);
+      return;
+    }
+
+    const updateMatch = () => {
+      const remainingMs = roomState.matchEndsAt! - Date.now();
+      const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+      setMatchTimeLeft(seconds);
+
+      if (
+        seconds >= 1 &&
+        seconds <= 5 &&
+        lastTickMatchSecRef.current !== seconds
+      ) {
+        lastTickMatchSecRef.current = seconds;
+        playTick(true);
+      }
+    };
+
+    updateMatch();
+    const interval = setInterval(updateMatch, 200);
+    return () => clearInterval(interval);
+  }, [roomState.status, roomState.matchEndsAt, roomState.matchDurationSeconds]);
 
   const submitCurrentWord = useCallback(() => {
-    if (!isMyTurn || !wordInput.trim()) return;
+    unlockAudio();
+    if (!isMyTurn || !wordInput.trim() || roomState.status !== "active") return;
     onSubmitWord(wordInput.trim());
-  }, [isMyTurn, wordInput, onSubmitWord]);
+  }, [isMyTurn, wordInput, roomState.status, onSubmitWord]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!isMyTurn) {
+    unlockAudio();
+    if (!isMyTurn || roomState.status !== "active") {
       return;
     }
     const raw = e.target.value;
@@ -136,8 +261,8 @@ export function Arena({
     setCaretPos(Math.min(wordInput.length, pos));
   };
 
-  const maxTime = roomState.turnDurationSeconds || 45;
-  const timerPercent = Math.min(100, Math.max(0, (timeLeft / maxTime) * 100));
+  const maxTurnTime = roomState.turnDurationSeconds || 30;
+  const turnPercent = Math.min(100, Math.max(0, (turnTimeLeft / maxTurnTime) * 100));
 
   const requiredLetter = roomState.requiredLetter
     ? roomState.requiredLetter.toUpperCase()
@@ -147,28 +272,22 @@ export function Arena({
 
   const inputPlaceholder =
     roomState.status !== "active"
-      ? "Round complete..."
+      ? "Match finished!"
       : isMyTurn
       ? requiredLetter
         ? `Type a word start with ${requiredLetter}`
         : "Type any word to start..."
       : `Waiting for ${opponent?.name || "Opponent"}...`;
 
-  const targetWins = roomState.targetWins || 2;
-  const latestRound = roomState.roundHistory[roomState.roundHistory.length - 1];
-  const didIWinRound = latestRound?.winnerId === currentPlayer.id;
-  const readyIds = roomState.readyPlayerIds ?? [];
-  const amIReady = readyIds.includes(currentPlayer.id);
-  const isOpponentReady = opponent ? readyIds.includes(opponent.id) : false;
-
   return (
     <div
+      onPointerDown={() => unlockAudio()}
       className="fixed inset-x-0 top-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
       style={{ height: viewportHeight ? `${viewportHeight}px` : "100dvh" }}
     >
-      {/* 1. TOP HEADER (Dark bar with circular timer, round stars, and scores) */}
+      {/* 1. TOP HEADER: 30s Turn Ring | Match Clock + Sound Toggle | Player Scores */}
       <header className="relative bg-black px-3 py-2 text-white z-20 flex items-center justify-between gap-2 shadow-md shrink-0">
-        {/* Left: Circular Countdown Timer + Round indicator */}
+        {/* Left: Circular 30s Turn Countdown Timer */}
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="relative flex h-10 w-10 items-center justify-center">
             <svg className="h-10 w-10 -rotate-90 transform" viewBox="0 0 36 36">
@@ -181,9 +300,15 @@ export function Arena({
               />
               <path
                 className={`transition-all duration-200 ease-linear ${
-                  timeLeft <= 4 ? "text-rose-500 animate-pulse" : "text-sky-400"
+                  turnTimeLeft <= 5
+                    ? "text-rose-500 animate-pulse"
+                    : turnTimeLeft <= 10
+                    ? "text-amber-400"
+                    : isMyTurn
+                    ? "text-sky-400"
+                    : "text-emerald-400"
                 }`}
-                strokeDasharray={`${Math.round(timerPercent)}, 100`}
+                strokeDasharray={`${Math.round(turnPercent)}, 100`}
                 strokeWidth="3.5"
                 strokeLinecap="round"
                 stroke="currentColor"
@@ -193,52 +318,52 @@ export function Arena({
             </svg>
             <span
               className={`absolute font-mono text-xs font-black ${
-                timeLeft <= 4 ? "text-rose-400" : "text-sky-300"
+                turnTimeLeft <= 5
+                  ? "text-rose-400"
+                  : turnTimeLeft <= 10
+                  ? "text-amber-300"
+                  : "text-white"
               }`}
             >
-              {Math.round(timerPercent)}%
+              {turnTimeLeft}s
             </span>
           </div>
-          <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
-            R{roomState.currentRound}/{roomState.totalRounds}
+          <span
+            className={`text-[10px] font-extrabold uppercase tracking-wider ${
+              isMyTurn ? "text-sky-400" : "text-emerald-400"
+            }`}
+          >
+            {isMyTurn ? "YOUR\nTURN" : "THEIR\nTURN"}
           </span>
         </div>
 
-        {/* Center: Match Round Wins (You vs Opponent) */}
-        <div className="flex items-center gap-1.5 shrink-0 rounded-full border border-white/10 bg-neutral-900/90 px-2.5 py-1">
-          <div className="flex items-center gap-0.5" title="Your round wins">
-            {Array.from({ length: targetWins }).map((_, i) => (
-              <span
-                key={`me-${i}`}
-                className={`text-sm transition-transform ${
-                  i < currentPlayer.roundsWon
-                    ? "scale-110 text-sky-400 drop-shadow-[0_0_6px_rgba(56,189,248,0.8)]"
-                    : "text-neutral-700"
-                }`}
-              >
-                ★
-              </span>
-            ))}
+        {/* Center: Match Clock + Sound Mute Toggle */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-sm font-black ${
+              matchTimeLeft <= 10
+                ? "border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse"
+                : matchTimeLeft <= 30
+                ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                : "border-white/15 bg-neutral-900 text-amber-300"
+            }`}
+          >
+            <span className="text-xs">⏱</span>
+            <span>{formatClock(matchTimeLeft)}</span>
           </div>
-          <span className="text-[10px] font-black tracking-wider text-neutral-500">VS</span>
-          <div className="flex items-center gap-0.5" title="Opponent round wins">
-            {Array.from({ length: targetWins }).map((_, i) => (
-              <span
-                key={`opp-${i}`}
-                className={`text-sm transition-transform ${
-                  i < (opponent?.roundsWon || 0)
-                    ? "scale-110 text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.8)]"
-                    : "text-neutral-700"
-                }`}
-              >
-                ★
-              </span>
-            ))}
-          </div>
+
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
+            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-neutral-900 text-xs text-neutral-300 transition active:scale-90 hover:bg-neutral-800"
+          >
+            {muted ? "🔇" : "🔊"}
+          </button>
         </div>
 
-        {/* Right: Word Points (only player name truncates; score never truncates) */}
-        <div className="flex flex-col items-end min-w-0 flex-1 max-w-[145px] sm:max-w-[180px]">
+        {/* Right: Word Scores (only player name truncates; score never truncates) */}
+        <div className="flex flex-col items-end min-w-0 flex-1 max-w-[140px] sm:max-w-[180px]">
           <div className="flex items-center justify-end gap-1 w-full text-xs leading-tight">
             <span className="truncate font-semibold text-sky-300">You</span>
             <span className="shrink-0 font-mono font-black text-sky-400">
@@ -257,13 +382,13 @@ export function Arena({
           </div>
         </div>
 
-        {/* Thin Linear Progress Bar below header */}
+        {/* Thin Linear Turn Progress Bar below header */}
         <div className="absolute bottom-0 left-0 h-[3px] w-full bg-neutral-900">
           <div
             className={`h-full transition-all duration-150 ease-linear ${
-              timeLeft <= 4 ? "bg-rose-500" : "bg-amber-400"
+              turnTimeLeft <= 5 ? "bg-rose-500" : "bg-amber-400"
             }`}
-            style={{ width: `${timerPercent}%` }}
+            style={{ width: `${turnPercent}%` }}
           />
         </div>
       </header>
@@ -271,18 +396,24 @@ export function Arena({
       {/* 2. CHAT STREAM (Honeycomb hexagon background) */}
       <main
         ref={chatContainerRef}
-        className="honeycomb-bg flex-1 overflow-y-auto overscroll-contain px-4 py-5 space-y-4"
+        className="honeycomb-bg relative flex-1 overflow-y-auto overscroll-contain px-4 py-5 space-y-4"
       >
+        {eventBanner && (
+          <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3.5 py-1.5 text-center text-xs font-bold text-black shadow-md">
+            ⏱ {eventBanner}
+          </div>
+        )}
+
         {roomState.wordChain.length === 0 ? (
           <div className="my-auto flex flex-col items-center justify-center text-center py-12 opacity-85">
             <div className="rounded-2xl bg-white/90 px-4 py-3 shadow-xs border border-neutral-200">
               <p className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
-                Round {roomState.currentRound} Started!
+                {Math.round(roomState.matchDurationSeconds / 60)}-Minute Match Started!
               </p>
               <p className="mt-1 text-sm text-neutral-600">
                 {isMyTurn
-                  ? "You lead this round! Send any valid word."
-                  : `Waiting for ${opponent?.name || "opponent"} to start.`}
+                  ? "Your turn! Send any valid word to kick off the chain."
+                  : `Waiting for ${opponent?.name || "opponent"} to send the first word.`}
               </p>
             </div>
           </div>
@@ -354,7 +485,7 @@ export function Arena({
         )}
       </main>
 
-      {/* 3. BOTTOM INPUT BAR (No <form>, always enabled input so mobile keyboard never flickers, type="password" overlay suppresses mobile word suggestions) */}
+      {/* 3. BOTTOM INPUT BAR */}
       <footer className="relative bg-black px-3 py-2 sm:py-3 shadow-2xl border-t border-neutral-900 z-30 shrink-0">
         {rejectedReason && (
           <div className="absolute -top-11 left-4 right-4 rounded-xl bg-rose-600 px-3 py-2 text-center text-xs font-bold text-white shadow-lg animate-shake">
@@ -363,7 +494,7 @@ export function Arena({
         )}
 
         <div className="flex items-center gap-2.5">
-          {/* Starting Letter Badge on Left */}
+          {/* Starting Letter Badge */}
           <div
             className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg shadow-xs transition-colors ${
               isMyTurn ? "bg-neutral-800 text-white" : "bg-neutral-900 text-neutral-500"
@@ -374,14 +505,16 @@ export function Arena({
             </span>
           </div>
 
-          {/* Input Container: visible word layer + transparent password input overlay */}
+          {/* Visible text layer + transparent password input overlay */}
           <div
-            onClick={() => inputRef.current?.focus()}
+            onClick={() => {
+              unlockAudio();
+              inputRef.current?.focus();
+            }}
             className={`relative flex flex-1 items-center rounded-md px-3.5 py-2.5 shadow-inner min-h-[44px] cursor-text overflow-hidden transition-colors ${
               isMyTurn ? "bg-white" : "bg-neutral-100"
             }`}
           >
-            {/* Visible Text / Placeholder */}
             <div
               ref={visibleTextRef}
               className="pointer-events-none flex items-center w-full overflow-x-auto whitespace-nowrap text-base font-medium select-none"
@@ -404,18 +537,15 @@ export function Arena({
               )}
             </div>
 
-            {/*
-              Using type="password" with transparent text disables mobile OS keyboard
-              predictive text, spellcheck, and word-suggestion bars on Android/iOS,
-              while keeping the input continuously enabled so the keyboard never
-              disappears or jumps between turns.
-            */}
             <input
               ref={inputRef}
               type="password"
               name="word_chain_entry"
               value={wordInput}
-              onFocus={() => setIsFocused(true)}
+              onFocus={() => {
+                unlockAudio();
+                setIsFocused(true);
+              }}
               onBlur={() => setIsFocused(false)}
               onChange={handleInputChange}
               onSelect={(e) => syncCaretFromInput(e.currentTarget)}
@@ -442,13 +572,12 @@ export function Arena({
             />
           </div>
 
-          {/* Send Button: keeps input focused on tap so mobile keyboard stays open */}
           <button
             type="button"
             onPointerDown={(e) => e.preventDefault()}
             onMouseDown={(e) => e.preventDefault()}
             onClick={submitCurrentWord}
-            disabled={!isMyTurn || !wordInput.trim()}
+            disabled={!isMyTurn || !wordInput.trim() || roomState.status !== "active"}
             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#0ea5e9] text-white shadow-md transition active:scale-90 disabled:opacity-40 hover:bg-[#0284c7]"
             aria-label="Send Word"
           >
@@ -462,72 +591,6 @@ export function Arena({
           </button>
         </div>
       </footer>
-
-      {/* 4. ROUND WINNER OVERLAY (Waits for both players to click Ready) */}
-      {roomState.status === "round_over" && latestRound && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-        >
-          <div className="w-full max-w-xs rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl">
-            <div className="text-4xl">{didIWinRound ? "🏆" : "⏳"}</div>
-            <p className="mt-2 text-xs font-bold tracking-widest text-amber-400 uppercase">
-              Round {latestRound.roundNumber} Complete
-            </p>
-            <h2 className="mt-1 text-xl font-black">
-              {didIWinRound ? "You Won This Round!" : `${latestRound.winnerName} Won!`}
-            </h2>
-            <p className="mt-1 text-xs text-neutral-300">{latestRound.reason}</p>
-
-            {/* Current Match Scoreboard (Rounds + Word Points) */}
-            <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-black/50 p-3">
-              <div>
-                <p className="truncate text-[11px] font-bold text-sky-400">
-                  {currentPlayer.name} (You)
-                </p>
-                <p className="mt-0.5 font-mono text-xl font-black">
-                  {currentPlayer.roundsWon} <span className="text-xs font-normal text-neutral-400">/ {targetWins} ★</span>
-                </p>
-                <p className="font-mono text-[11px] text-neutral-400">{currentPlayer.score} word pts</p>
-              </div>
-              <div className="border-l border-white/10">
-                <p className="truncate text-[11px] font-bold text-emerald-400">
-                  {opponent?.name || "Opponent"}
-                </p>
-                <p className="mt-0.5 font-mono text-xl font-black">
-                  {opponent?.roundsWon || 0} <span className="text-xs font-normal text-neutral-400">/ {targetWins} ★</span>
-                </p>
-                <p className="font-mono text-[11px] text-neutral-400">{opponent?.score || 0} word pts</p>
-              </div>
-            </div>
-
-            {/* Ready Status & Button */}
-            <div className="mt-4 space-y-2.5">
-              {isOpponentReady && !amIReady && (
-                <p className="rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300">
-                  ✓ {opponent?.name || "Opponent"} is ready!
-                </p>
-              )}
-
-              {amIReady ? (
-                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border border-sky-500/40 bg-sky-500/15 py-3 text-sm font-bold text-sky-300">
-                  <span className="h-2 w-2 rounded-full bg-sky-400 animate-ping" />
-                  Waiting for {opponent?.name || "Opponent"}...
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onReadyNextRound}
-                  className="w-full rounded-2xl bg-[#0ea5e9] py-3.5 text-sm font-black tracking-wide text-white shadow-lg transition active:scale-95 hover:bg-[#0284c7]"
-                >
-                  Ready for Round {roomState.currentRound + 1} →
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

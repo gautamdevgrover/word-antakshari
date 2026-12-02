@@ -1,5 +1,7 @@
 export type RoomStatus = 'waiting' | 'starting' | 'active' | 'round_over' | 'game_over';
 
+export type MatchDurationSeconds = 180 | 300 | 600;
+
 export interface Player {
   id: string;
   name: string;
@@ -25,6 +27,12 @@ export interface RoundResult {
   wordCount?: number;
 }
 
+export interface LastEvent {
+  type: "turn_timeout" | "match_end";
+  message: string;
+  timestamp: number;
+}
+
 export interface RoomState {
   roomCode: string;
   hostId: string;
@@ -37,8 +45,11 @@ export interface RoomState {
   requiredLetter: string | null;
   lastWord: string | null;
   turnExpiresAt: number | null;
+  matchDurationSeconds: number;
+  matchEndsAt: number | null;
   readyPlayerIds?: string[];
   turnDurationSeconds: number;
   roundHistory: RoundResult[];
   wordChain: WordEntry[];
+  lastEvent?: LastEvent | null;
 }

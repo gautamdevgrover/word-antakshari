@@ -1,18 +1,26 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import type { Player, RoomState } from "../types/game";
+import { unlockAudio } from "../lib/sound";
+import type { MatchDurationSeconds, Player, RoomState } from "../types/game";
 
 interface LobbyProps {
   roomState: RoomState | null;
   currentPlayer: Player | null;
   isConnected: boolean;
   errorMessage: string | null;
-  onCreateRoom: (playerName: string) => void;
+  onCreateRoom: (playerName: string, matchDurationSeconds: MatchDurationSeconds) => void;
+  onUpdateDuration: (matchDurationSeconds: MatchDurationSeconds) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
 }
+
+const DURATION_OPTIONS: { seconds: MatchDurationSeconds; label: string; tag: string }[] = [
+  { seconds: 180, label: "3 Min", tag: "Quick" },
+  { seconds: 300, label: "5 Min", tag: "Classic" },
+  { seconds: 600, label: "10 Min", tag: "Long" },
+];
 
 export function Lobby({
   roomState,
@@ -20,16 +28,17 @@ export function Lobby({
   isConnected,
   errorMessage,
   onCreateRoom,
+  onUpdateDuration,
   onJoinRoom,
   onStartGame,
   onLeaveRoom,
 }: LobbyProps) {
   const [playerName, setPlayerName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState("");
+  const [matchDuration, setMatchDuration] = useState<MatchDurationSeconds>(300);
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<"create" | "join">("create");
 
-  // Load saved name from localStorage and read ?room= URL parameter
   useEffect(() => {
     const saved = localStorage.getItem("word_antakshari_name");
     if (saved) setPlayerName(saved);
@@ -49,12 +58,14 @@ export function Lobby({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    unlockAudio();
     if (!playerName.trim()) return;
-    onCreateRoom(playerName.trim());
+    onCreateRoom(playerName.trim(), matchDuration);
   };
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
+    unlockAudio();
     if (!playerName.trim() || !roomCodeInput.trim()) return;
     onJoinRoom(roomCodeInput.trim().toUpperCase(), playerName.trim());
   };
@@ -85,12 +96,13 @@ export function Lobby({
     }
   };
 
-  // If in a room that is waiting to start
+  // Waiting Room View
   if (roomState && roomState.status === "waiting") {
     const isHost = currentPlayer?.id === roomState.hostId;
     const player1 = roomState.players[0];
     const player2 = roomState.players[1];
     const hasTwoPlayers = roomState.players.length >= 2 && Boolean(player2);
+    const durationMinutes = Math.round((roomState.matchDurationSeconds || 300) / 60);
 
     return (
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-8">
@@ -124,7 +136,7 @@ export function Lobby({
           </div>
         </header>
 
-        {/* Players in Room */}
+        {/* Players & Match Settings */}
         <section className="my-auto space-y-4">
           <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
             <h2 className="text-xs font-bold tracking-wider text-emerald-900/70 uppercase">
@@ -142,7 +154,9 @@ export function Lobby({
                       {player1?.name}
                     </span>
                     {player1?.id === currentPlayer?.id && (
-                      <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">(You)</span>
+                      <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">
+                        (You)
+                      </span>
                     )}
                   </div>
                 </div>
@@ -159,9 +173,13 @@ export function Lobby({
                       P2
                     </span>
                     <div className="flex items-center min-w-0">
-                      <span className="font-semibold text-emerald-950 truncate">{player2.name}</span>
+                      <span className="font-semibold text-emerald-950 truncate">
+                        {player2.name}
+                      </span>
                       {player2.id === currentPlayer?.id && (
-                        <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">(You)</span>
+                        <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">
+                          (You)
+                        </span>
                       )}
                     </div>
                   </div>
@@ -182,8 +200,44 @@ export function Lobby({
             </div>
           </div>
 
+          {/* Match Duration Box */}
+          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold tracking-wider text-emerald-900/70 uppercase">
+                Match Duration
+              </span>
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
+                ⏱ {durationMinutes} Minutes
+              </span>
+            </div>
+
+            {isHost && (
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {DURATION_OPTIONS.map((opt) => {
+                  const active = roomState.matchDurationSeconds === opt.seconds;
+                  return (
+                    <button
+                      key={opt.seconds}
+                      type="button"
+                      onClick={() => onUpdateDuration(opt.seconds)}
+                      className={`rounded-xl border py-2 text-xs font-bold transition ${
+                        active
+                          ? "border-emerald-700 bg-emerald-800 text-white shadow-xs"
+                          : "border-emerald-900/15 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-100/60"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="rounded-xl bg-amber-50 p-3 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-            💡 <strong>Game rules</strong>: Best of 3 rounds. 45 seconds per turn. Each word must start with the last letter of the previous word. No repeats!
+            💡 <strong>Game rules</strong>: {durationMinutes}-minute match •{" "}
+            {roomState.turnDurationSeconds}s per turn. Submit valid English words starting with
+            the last letter of the previous word. Highest score wins!
           </div>
         </section>
 
@@ -192,15 +246,18 @@ export function Lobby({
           {hasTwoPlayers ? (
             isHost ? (
               <button
-                onClick={onStartGame}
+                onClick={() => {
+                  unlockAudio();
+                  onStartGame();
+                }}
                 type="button"
                 className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 hover:bg-emerald-900"
               >
-                Start Game 🚀
+                Start {durationMinutes}-Min Match 🚀
               </button>
             ) : (
               <div className="rounded-xl bg-emerald-100 py-3 text-center text-sm font-semibold text-emerald-900">
-                Waiting for host to start the game...
+                Waiting for host to start the {durationMinutes}-min match...
               </div>
             )
           ) : (
@@ -224,7 +281,6 @@ export function Lobby({
   // Lobby Home Screen
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-8">
-      {/* Header */}
       <header>
         <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100/80 px-3 py-1 text-xs font-bold tracking-widest text-emerald-900 uppercase">
           <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse"></span>
@@ -234,12 +290,11 @@ export function Lobby({
           Word<br />Antakshari
         </h1>
         <p className="mt-2 text-sm text-emerald-950/80 leading-relaxed">
-          The classic word chain game. Take turns finding a word that starts with the last letter of the previous word!
+          The classic word chain game. Score more points before the match clock runs out!
         </p>
       </header>
 
-      {/* Main Form */}
-      <div className="my-auto space-y-5">
+      <div className="my-auto space-y-4 py-4">
         {errorMessage && (
           <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700 border border-red-200">
             {errorMessage}
@@ -290,7 +345,40 @@ export function Lobby({
         </div>
 
         {mode === "create" ? (
-          <form onSubmit={handleCreate} className="space-y-3">
+          <form onSubmit={handleCreate} className="space-y-4">
+            {/* Match Time Selection */}
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+              <span className="block text-xs font-bold text-emerald-900 uppercase">
+                Select Match Time (30s / turn)
+              </span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                {DURATION_OPTIONS.map((opt) => {
+                  const selected = matchDuration === opt.seconds;
+                  return (
+                    <button
+                      key={opt.seconds}
+                      type="button"
+                      onClick={() => setMatchDuration(opt.seconds)}
+                      className={`flex flex-col items-center rounded-xl border py-2.5 transition ${
+                        selected
+                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
+                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
+                      }`}
+                    >
+                      <span className="text-sm font-black">{opt.label}</span>
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          selected ? "text-emerald-100" : "text-emerald-900/60"
+                        }`}
+                      >
+                        {opt.tag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={!playerName.trim() || !isConnected}
@@ -334,8 +422,7 @@ export function Lobby({
         )}
       </div>
 
-      {/* Example Chain Card */}
-      <footer className="mt-6 rounded-2xl border border-emerald-900/10 bg-white/70 p-4 text-center shadow-xs">
+      <footer className="mt-4 rounded-2xl border border-emerald-900/10 bg-white/70 p-4 text-center shadow-xs">
         <p className="text-xs text-emerald-950/60 font-medium">Example Chain:</p>
         <p className="mt-1 flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-900">
           <span>Apple</span>

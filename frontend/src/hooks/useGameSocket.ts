@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
-import type { Player, RoomState } from "../types/game";
+import type { MatchDurationSeconds, Player, RoomState } from "../types/game";
 
 export function useGameSocket() {
   const socketRef = useRef<Socket | null>(null);
@@ -10,16 +10,17 @@ export function useGameSocket() {
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [rejectedReason, setRejectedReason] = useState<string | null>(null);
+  const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
     score: number;
     nextLetter: string;
+    playerId: string;
     playerName: string;
+    id: number;
   } | null>(null);
 
   useEffect(() => {
-    // Connect to current origin through Nginx
     const socket = io({
       transports: ["websocket", "polling"],
       reconnection: true,
@@ -47,25 +48,24 @@ export function useGameSocket() {
       setRoomState(room);
       setCurrentPlayer(player);
       setErrorMessage(null);
-      setRejectedReason(null);
+      setRejectedEvent(null);
     });
 
     socket.on("room:joined", ({ room, player }: { room: RoomState; player: Player }) => {
       setRoomState(room);
       setCurrentPlayer(player);
       setErrorMessage(null);
-      setRejectedReason(null);
+      setRejectedEvent(null);
     });
 
     socket.on("room:updated", (room: RoomState) => {
       setRoomState(room);
-      // Keep current player updated with current score/state
       setCurrentPlayer((prev) => {
         if (!prev) return prev;
         const updated = room.players.find((p) => p.id === prev.id);
         return updated || prev;
       });
-      setRejectedReason(null);
+      setRejectedEvent(null);
     });
 
     socket.on(
@@ -80,14 +80,16 @@ export function useGameSocket() {
           word: data.word,
           score: data.score,
           nextLetter: data.nextLetter,
+          playerId: data.submittingPlayer.id,
           playerName: data.submittingPlayer.name,
+          id: Date.now() + Math.random(),
         });
-        setRejectedReason(null);
+        setRejectedEvent(null);
       }
     );
 
     socket.on("word:rejected", ({ reason }: { reason: string }) => {
-      setRejectedReason(reason);
+      setRejectedEvent({ reason, id: Date.now() + Math.random() });
     });
 
     socket.on("game:error", ({ message }: { message: string }) => {
@@ -99,18 +101,36 @@ export function useGameSocket() {
     };
   }, []);
 
-  const createRoom = useCallback((playerName: string) => {
-    if (!socketRef.current) return;
-    setErrorMessage(null);
-    setRejectedReason(null);
-    socketRef.current.emit("room:create", { playerName });
-  }, []);
+  const createRoom = useCallback(
+    (playerName: string, matchDurationSeconds: MatchDurationSeconds = 300) => {
+      if (!socketRef.current) return;
+      setErrorMessage(null);
+      setRejectedEvent(null);
+      socketRef.current.emit("room:create", { playerName, matchDurationSeconds });
+    },
+    []
+  );
+
+  const updateMatchDuration = useCallback(
+    (matchDurationSeconds: MatchDurationSeconds) => {
+      if (!socketRef.current || !roomState) return;
+      setErrorMessage(null);
+      socketRef.current.emit("room:update-duration", {
+        roomCode: roomState.roomCode,
+        matchDurationSeconds,
+      });
+    },
+    [roomState]
+  );
 
   const joinRoom = useCallback((roomCode: string, playerName: string) => {
     if (!socketRef.current) return;
     setErrorMessage(null);
-    setRejectedReason(null);
-    socketRef.current.emit("room:join", { roomCode: roomCode.trim().toUpperCase(), playerName });
+    setRejectedEvent(null);
+    socketRef.current.emit("room:join", {
+      roomCode: roomCode.trim().toUpperCase(),
+      playerName,
+    });
   }, []);
 
   const startGame = useCallback(() => {
@@ -122,7 +142,7 @@ export function useGameSocket() {
   const submitWord = useCallback(
     (word: string) => {
       if (!socketRef.current || !roomState) return;
-      setRejectedReason(null);
+      setRejectedEvent(null);
       socketRef.current.emit("word:submit", {
         roomCode: roomState.roomCode,
         word: word.trim(),
@@ -134,26 +154,20 @@ export function useGameSocket() {
   const requestRematch = useCallback(() => {
     if (!socketRef.current || !roomState) return;
     setErrorMessage(null);
-    setRejectedReason(null);
+    setRejectedEvent(null);
     socketRef.current.emit("game:rematch", { roomCode: roomState.roomCode });
-  }, [roomState]);
-
-  const readyForNextRound = useCallback(() => {
-    if (!socketRef.current || !roomState) return;
-    setErrorMessage(null);
-    socketRef.current.emit("round:ready", { roomCode: roomState.roomCode });
   }, [roomState]);
 
   const leaveRoom = useCallback(() => {
     setRoomState(null);
     setCurrentPlayer(null);
     setErrorMessage(null);
-    setRejectedReason(null);
+    setRejectedEvent(null);
     setLastAcceptedWord(null);
   }, []);
 
   const clearRejectedReason = useCallback(() => {
-    setRejectedReason(null);
+    setRejectedEvent(null);
   }, []);
 
   return {
@@ -161,13 +175,14 @@ export function useGameSocket() {
     roomState,
     currentPlayer,
     errorMessage,
-    rejectedReason,
+    rejectedReason: rejectedEvent?.reason ?? null,
+    rejectedId: rejectedEvent?.id ?? null,
     lastAcceptedWord,
     createRoom,
+    updateMatchDuration,
     joinRoom,
     startGame,
     submitWord,
-    readyForNextRound,
     requestRematch,
     leaveRoom,
     clearRejectedReason,

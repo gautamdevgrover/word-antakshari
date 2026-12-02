@@ -10,21 +10,45 @@ import {
   getSocketAssociation,
 } from "./gameState.js";
 import { persistMatchResult } from "./matchPersistence.js";
-import type { Player, RoomState } from "./types.js";
+import type { MatchDurationSeconds, Player, RoomState } from "./types.js";
 
 const CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DEFAULT_TURN_SECONDS = 45;
-const TARGET_WINS = 2; // Best of 3
+const DEFAULT_TURN_SECONDS = 30;
+const DEFAULT_MATCH_SECONDS: MatchDurationSeconds = 300; // 5 minutes
+const ALLOWED_MATCH_DURATIONS = new Set<number>([180, 300, 600]);
+const TURN_TIMEOUT_BONUS = 5;
 
-const roomTimers = new Map<string, NodeJS.Timeout>();
+const turnTimers = new Map<string, NodeJS.Timeout>();
+const matchTimers = new Map<string, NodeJS.Timeout>();
 
-export function clearRoomTimer(roomCode: string): void {
+export function normalizeMatchDuration(seconds?: number): MatchDurationSeconds {
+  if (typeof seconds === "number" && ALLOWED_MATCH_DURATIONS.has(seconds)) {
+    return seconds as MatchDurationSeconds;
+  }
+  return DEFAULT_MATCH_SECONDS;
+}
+
+export function clearTurnTimer(roomCode: string): void {
   const code = roomCode.toUpperCase();
-  const existing = roomTimers.get(code);
+  const existing = turnTimers.get(code);
   if (existing) {
     clearTimeout(existing);
-    roomTimers.delete(code);
+    turnTimers.delete(code);
   }
+}
+
+export function clearMatchTimer(roomCode: string): void {
+  const code = roomCode.toUpperCase();
+  const existing = matchTimers.get(code);
+  if (existing) {
+    clearTimeout(existing);
+    matchTimers.delete(code);
+  }
+}
+
+export function clearAllRoomTimers(roomCode: string): void {
+  clearTurnTimer(roomCode);
+  clearMatchTimer(roomCode);
 }
 
 export function generateRoomCode(): string {
@@ -38,11 +62,13 @@ export function generateRoomCode(): string {
 
 export async function createRoom(
   playerName: string,
-  socketId: string
+  socketId: string,
+  matchDurationSeconds?: number
 ): Promise<{ room: RoomState; player: Player }> {
   const roomCode = generateRoomCode();
   const playerId = randomUUID();
   const cleanName = playerName.trim() || "Player 1";
+  const matchDuration = normalizeMatchDuration(matchDurationSeconds);
 
   const hostPlayer: Player = {
     id: playerId,
@@ -59,22 +85,50 @@ export async function createRoom(
     status: "waiting",
     players: [hostPlayer],
     currentRound: 1,
-    totalRounds: 3,
-    targetWins: TARGET_WINS,
+    totalRounds: 1,
+    targetWins: 1,
     currentTurnPlayerId: null,
     requiredLetter: null,
     lastWord: null,
     turnExpiresAt: null,
+    matchDurationSeconds: matchDuration,
+    matchEndsAt: null,
     readyPlayerIds: [],
     turnDurationSeconds: DEFAULT_TURN_SECONDS,
     roundHistory: [],
     wordChain: [],
+    lastEvent: null,
   };
 
   await saveRoomState(room);
   await associateSocket(socketId, roomCode, playerId);
 
   return { room, player: hostPlayer };
+}
+
+export async function updateMatchDuration(
+  roomCode: string,
+  socketId: string,
+  matchDurationSeconds: number
+): Promise<RoomState> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+
+  if (!room) {
+    throw new Error(`Room "${code}" not found.`);
+  }
+  if (room.status !== "waiting") {
+    throw new Error("Cannot change duration after the match has started.");
+  }
+
+  const requester = room.players.find((p) => p.socketId === socketId);
+  if (!requester || requester.id !== room.hostId) {
+    throw new Error("Only the host can change the match duration.");
+  }
+
+  room.matchDurationSeconds = normalizeMatchDuration(matchDurationSeconds);
+  await saveRoomState(room);
+  return room;
 }
 
 export async function joinRoom(
@@ -127,10 +181,45 @@ export async function joinRoom(
   return { room, player: newPlayer };
 }
 
+function startActiveClock(
+  room: RoomState,
+  onRoomUpdated: (room: RoomState) => void
+): void {
+  const code = room.roomCode;
+  const now = Date.now();
+  const matchDurationMs = room.matchDurationSeconds * 1000;
+  const turnDurationMs = Math.min(room.turnDurationSeconds * 1000, matchDurationMs);
+
+  room.status = "active";
+  room.currentRound = 1;
+  room.players.forEach((p) => {
+    p.score = 0;
+    p.roundsWon = 0;
+  });
+  room.roundHistory = [];
+  room.wordChain = [];
+  room.lastEvent = null;
+  room.readyPlayerIds = [];
+
+  const firstPlayer = room.players[0];
+  if (!firstPlayer) {
+    throw new Error("No players in room.");
+  }
+
+  room.currentTurnPlayerId = firstPlayer.id;
+  room.requiredLetter = null;
+  room.lastWord = null;
+  room.matchEndsAt = now + matchDurationMs;
+  room.turnExpiresAt = now + turnDurationMs;
+
+  scheduleMatchTimeout(code, matchDurationMs, onRoomUpdated);
+  scheduleTurnTimeout(code, turnDurationMs, onRoomUpdated);
+}
+
 export async function startMatch(
   roomCode: string,
-  socketId: string,
-  onTimeout: (room: RoomState) => void
+  _socketId: string,
+  onRoomUpdated: (room: RoomState) => void
 ): Promise<RoomState> {
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
@@ -143,29 +232,11 @@ export async function startMatch(
     throw new Error("Waiting for a second player to join before starting!");
   }
 
-  clearRoomTimer(code);
+  clearAllRoomTimers(code);
   await clearUsedWords(code);
 
-  room.status = "active";
-  room.currentRound = 1;
-  room.players.forEach((p) => {
-    p.score = 0;
-    p.roundsWon = 0;
-  });
-  room.roundHistory = [];
-  room.wordChain = [];
-  const firstPlayer = room.players[0];
-  if (!firstPlayer) {
-    throw new Error("No players in room.");
-  }
-  room.currentTurnPlayerId = firstPlayer.id;
-  room.requiredLetter = null; // First player can pick any starting word
-  room.lastWord = null;
-  room.readyPlayerIds = [];
-  room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
-
+  startActiveClock(room, onRoomUpdated);
   await saveRoomState(room);
-  scheduleTurnTimeout(code, room.turnDurationSeconds * 1000, onTimeout);
 
   return room;
 }
@@ -174,7 +245,7 @@ export async function submitWord(
   roomCode: string,
   socketId: string,
   rawWord: string,
-  onTimeout: (room: RoomState) => void
+  onRoomUpdated: (room: RoomState) => void
 ): Promise<{
   room: RoomState;
   acceptedWord: string;
@@ -193,6 +264,11 @@ export async function submitWord(
     throw new Error("Game is not currently active.");
   }
 
+  const now = Date.now();
+  if (room.matchEndsAt && now > room.matchEndsAt + 1000) {
+    throw new Error("Match time has ended!");
+  }
+
   const player = room.players.find((p) => p.socketId === socketId);
   if (!player) {
     throw new Error("You are not part of this room.");
@@ -203,7 +279,7 @@ export async function submitWord(
   }
 
   // Allow 1.5s grace for network latency
-  if (room.turnExpiresAt && Date.now() > room.turnExpiresAt + 1500) {
+  if (room.turnExpiresAt && now > room.turnExpiresAt + 1500) {
     throw new Error("Time expired before your submission reached the server!");
   }
 
@@ -214,7 +290,7 @@ export async function submitWord(
     throw new Error(validation.error || "Invalid word.");
   }
 
-  clearRoomTimer(code);
+  clearTurnTimer(code);
 
   const acceptedWord = validation.word!;
   const score = validation.score!;
@@ -225,21 +301,25 @@ export async function submitWord(
   player.score += score;
   room.lastWord = acceptedWord;
   room.requiredLetter = nextLetter;
+  room.lastEvent = null;
   room.wordChain.push({
     word: acceptedWord,
     playerId: player.id,
     playerName: player.name,
     score,
-    timestamp: Date.now(),
+    timestamp: now,
   });
 
   // Switch turn to opponent
   const opponent = room.players.find((p) => p.id !== player.id)!;
   room.currentTurnPlayerId = opponent.id;
-  room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
+
+  const remainingMatchMs = room.matchEndsAt ? Math.max(500, room.matchEndsAt - now) : room.turnDurationSeconds * 1000;
+  const nextTurnMs = Math.min(room.turnDurationSeconds * 1000, remainingMatchMs);
+  room.turnExpiresAt = now + nextTurnMs;
 
   await saveRoomState(room);
-  scheduleTurnTimeout(code, room.turnDurationSeconds * 1000, onTimeout);
+  scheduleTurnTimeout(code, nextTurnMs, onRoomUpdated);
 
   return {
     room,
@@ -253,154 +333,154 @@ export async function submitWord(
 export function scheduleTurnTimeout(
   roomCode: string,
   durationMs: number,
-  onTimeout: (room: RoomState) => void
+  onRoomUpdated: (room: RoomState) => void
 ): void {
-  clearRoomTimer(roomCode);
+  clearTurnTimer(roomCode);
   const timer = setTimeout(async () => {
     try {
-      const updatedRoom = await handleTurnTimeout(roomCode);
+      const updatedRoom = await handleTurnTimeout(roomCode, onRoomUpdated);
       if (updatedRoom) {
-        onTimeout(updatedRoom);
+        onRoomUpdated(updatedRoom);
       }
     } catch (err) {
-      console.error(`Error handling timeout for room ${roomCode}:`, err);
+      console.error(`Error handling turn timeout for room ${roomCode}:`, err);
     }
   }, durationMs);
 
-  roomTimers.set(roomCode.toUpperCase(), timer);
+  turnTimers.set(roomCode.toUpperCase(), timer);
 }
 
-export async function handleTurnTimeout(roomCode: string): Promise<RoomState | null> {
+export function scheduleMatchTimeout(
+  roomCode: string,
+  durationMs: number,
+  onRoomUpdated: (room: RoomState) => void
+): void {
+  clearMatchTimer(roomCode);
+  const timer = setTimeout(async () => {
+    try {
+      const updatedRoom = await handleMatchTimeout(roomCode);
+      if (updatedRoom) {
+        onRoomUpdated(updatedRoom);
+      }
+    } catch (err) {
+      console.error(`Error handling match timeout for room ${roomCode}:`, err);
+    }
+  }, durationMs);
+
+  matchTimers.set(roomCode.toUpperCase(), timer);
+}
+
+export async function handleTurnTimeout(
+  roomCode: string,
+  onRoomUpdated?: (room: RoomState) => void
+): Promise<RoomState | null> {
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
 
   if (!room || room.status !== "active") return null;
 
-  clearRoomTimer(code);
+  clearTurnTimer(code);
 
-  const timedOutPlayer = room.players.find((p) => p.id === room.currentTurnPlayerId);
-  const winningPlayer = room.players.find((p) => p.id !== room.currentTurnPlayerId);
-
-  if (!timedOutPlayer || !winningPlayer) return null;
-
-  winningPlayer.roundsWon += 1;
-
-  room.roundHistory.push({
-    roundNumber: room.currentRound,
-    winnerId: winningPlayer.id,
-    winnerName: winningPlayer.name,
-    reason: `${timedOutPlayer.name} ran out of time!`,
-    wordCount: room.wordChain.length,
-  });
-
-  // Check if match won
-  if (winningPlayer.roundsWon >= room.targetWins) {
-    room.status = "game_over";
-    room.turnExpiresAt = null;
-    room.readyPlayerIds = [];
-    room.currentTurnPlayerId = null;
-    await saveRoomState(room);
-    await persistMatchResult(room);
-    return room;
+  const now = Date.now();
+  if (room.matchEndsAt && now >= room.matchEndsAt - 200) {
+    return await handleMatchTimeout(code);
   }
 
-  // Wait in round_over until both players click Ready for the next round
-  room.status = "round_over";
-  room.turnExpiresAt = null;
-  room.currentTurnPlayerId = null;
-  room.readyPlayerIds = [];
+  const timedOutPlayer = room.players.find((p) => p.id === room.currentTurnPlayerId);
+  const opponent = room.players.find((p) => p.id !== room.currentTurnPlayerId);
+
+  if (!timedOutPlayer || !opponent) return null;
+
+  // Award opponent a bonus so stalling isn't rewarding, and pass turn with a fresh chain
+  opponent.score += TURN_TIMEOUT_BONUS;
+  room.currentTurnPlayerId = opponent.id;
+  room.requiredLetter = null;
+  room.lastWord = null;
+  room.lastEvent = {
+    type: "turn_timeout",
+    message: `${timedOutPlayer.name} ran out of time! +${TURN_TIMEOUT_BONUS} pts to ${opponent.name}`,
+    timestamp: now,
+  };
+
+  const remainingMatchMs = room.matchEndsAt ? Math.max(500, room.matchEndsAt - now) : room.turnDurationSeconds * 1000;
+  const nextTurnMs = Math.min(room.turnDurationSeconds * 1000, remainingMatchMs);
+  room.turnExpiresAt = now + nextTurnMs;
 
   await saveRoomState(room);
+
+  if (onRoomUpdated) {
+    scheduleTurnTimeout(code, nextTurnMs, onRoomUpdated);
+  }
 
   return room;
 }
 
-export async function readyNextRound(
-  roomCode: string,
-  socketId: string,
-  onTimeout: (room: RoomState) => void
-): Promise<RoomState> {
+export async function handleMatchTimeout(roomCode: string): Promise<RoomState | null> {
   const code = roomCode.trim().toUpperCase();
+  clearAllRoomTimers(code);
+
   const room = await getRoomState(code);
+  if (!room || room.status !== "active") return null;
 
-  if (!room) {
-    throw new Error(`Room "${code}" not found.`);
+  const p1 = room.players[0];
+  const p2 = room.players[1];
+  if (!p1 || !p2) return null;
+
+  let winnerId = "";
+  let winnerName = "Tie";
+  if (p1.score > p2.score) {
+    winnerId = p1.id;
+    winnerName = p1.name;
+    p1.roundsWon = 1;
+  } else if (p2.score > p1.score) {
+    winnerId = p2.id;
+    winnerName = p2.name;
+    p2.roundsWon = 1;
   }
 
-  if (room.status !== "round_over") {
-    return room;
-  }
-
-  const player = room.players.find((p) => p.socketId === socketId);
-  if (!player) {
-    throw new Error("You are not part of this room.");
-  }
-
-  const readyIds = new Set(room.readyPlayerIds ?? []);
-  readyIds.add(player.id);
-  room.readyPlayerIds = Array.from(readyIds);
-
-  const allReady =
-    room.players.length >= 2 && room.players.every((p) => readyIds.has(p.id));
-
-  if (!allReady) {
-    await saveRoomState(room);
-    return room;
-  }
-
-  // Both players are ready: start the next round
-  room.currentRound += 1;
-  await clearUsedWords(code);
-  room.wordChain = [];
+  const minutes = Math.round(room.matchDurationSeconds / 60);
+  room.status = "game_over";
+  room.turnExpiresAt = null;
+  room.matchEndsAt = null;
+  room.currentTurnPlayerId = null;
   room.readyPlayerIds = [];
-
-  const startingIndex = (room.currentRound - 1) % room.players.length;
-  const startingPlayer = room.players[startingIndex];
-  if (!startingPlayer) {
-    throw new Error("No players in room.");
-  }
-
-  room.currentTurnPlayerId = startingPlayer.id;
-  room.requiredLetter = null;
-  room.lastWord = null;
-  room.status = "active";
-  room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
+  room.lastEvent = {
+    type: "match_end",
+    message: `${minutes}-minute match finished!`,
+    timestamp: Date.now(),
+  };
+  room.roundHistory = [
+    {
+      roundNumber: 1,
+      winnerId,
+      winnerName,
+      reason:
+        winnerName === "Tie"
+          ? `${minutes}-minute match ended in a tie (${p1.score}–${p2.score} pts)!`
+          : `${winnerName} scored higher in the ${minutes}-minute match!`,
+      wordCount: room.wordChain.length,
+    },
+  ];
 
   await saveRoomState(room);
-  scheduleTurnTimeout(code, room.turnDurationSeconds * 1000, onTimeout);
+  await persistMatchResult(room);
 
   return room;
 }
 
 export async function restartMatch(
   roomCode: string,
-  onTimeout: (room: RoomState) => void
+  onRoomUpdated: (room: RoomState) => void
 ): Promise<RoomState> {
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
   if (!room) throw new Error(`Room "${code}" not found.`);
 
-  clearRoomTimer(code);
+  clearAllRoomTimers(code);
   await clearUsedWords(code);
 
-  room.status = "active";
-  room.currentRound = 1;
-  room.players.forEach((p) => {
-    p.score = 0;
-    p.roundsWon = 0;
-  });
-  room.roundHistory = [];
-  room.wordChain = [];
-  const firstPlayer = room.players[0];
-  if (!firstPlayer) throw new Error("No players in room.");
-  room.currentTurnPlayerId = firstPlayer.id;
-  room.requiredLetter = null;
-  room.lastWord = null;
-  room.readyPlayerIds = [];
-  room.turnExpiresAt = Date.now() + room.turnDurationSeconds * 1000;
-
+  startActiveClock(room, onRoomUpdated);
   await saveRoomState(room);
-  scheduleTurnTimeout(code, room.turnDurationSeconds * 1000, onTimeout);
 
   return room;
 }

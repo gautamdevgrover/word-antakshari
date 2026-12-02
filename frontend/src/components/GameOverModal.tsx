@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { playVictory, playDefeat, playTie } from "../lib/sound";
 import type { Player, RoomState } from "../types/game";
 
 interface GameOverModalProps {
@@ -16,47 +18,59 @@ export function GameOverModal({
   onLeaveRoom,
 }: GameOverModalProps) {
   const opponent = roomState.players.find((p) => p.id !== currentPlayer.id);
-  const myWins = currentPlayer.roundsWon || 0;
-  const oppWins = opponent?.roundsWon || 0;
+  const myScore = currentPlayer.score || 0;
+  const oppScore = opponent?.score || 0;
 
   let winnerPlayer: Player | null = null;
-  let wonByTiebreak = false;
-
-  if (myWins > oppWins) {
+  if (myScore > oppScore) {
     winnerPlayer = currentPlayer;
-  } else if (oppWins > myWins) {
+  } else if (oppScore > myScore) {
     winnerPlayer = opponent || null;
-  } else if (currentPlayer.score > (opponent?.score || 0)) {
-    winnerPlayer = currentPlayer;
-    wonByTiebreak = true;
-  } else if ((opponent?.score || 0) > currentPlayer.score) {
-    winnerPlayer = opponent || null;
-    wonByTiebreak = true;
   }
 
   const isWinner = winnerPlayer?.id === currentPlayer.id;
-  const winnerRounds = Math.max(myWins, oppWins);
-  const loserRounds = Math.min(myWins, oppWins);
+  const isTie = winnerPlayer === null;
+  const scoreDiff = Math.abs(myScore - oppScore);
+  const minutes = Math.round((roomState.matchDurationSeconds || 300) / 60);
 
-  const summaryText = wonByTiebreak
-    ? `Tied ${myWins}–${oppWins} in rounds • Won on total word points`
-    : `Won Best of ${roomState.totalRounds} (${winnerRounds}–${loserRounds} in rounds)`;
+  // Play victory, defeat, or tie sound when modal appears
+  useEffect(() => {
+    if (isTie) {
+      playTie();
+    } else if (isWinner) {
+      playVictory();
+    } else {
+      playDefeat();
+    }
+  }, [isWinner, isTie]);
+
+  const myWordsCount = roomState.wordChain.filter(
+    (w) => w.playerId === currentPlayer.id
+  ).length;
+  const oppWordsCount = roomState.wordChain.filter(
+    (w) => w.playerId === opponent?.id
+  ).length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
       <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl max-h-[92dvh] overflow-y-auto">
-        {/* Celebration Banner */}
-        <div className="text-5xl">{isWinner ? "🏆" : "👏"}</div>
+        <div className="text-5xl">{isTie ? "🤝" : isWinner ? "🏆" : "😔"}</div>
         <h2 className="mt-2.5 text-2xl font-black">
-          {winnerPlayer
-            ? isWinner
-              ? "You Won the Match!"
-              : `${winnerPlayer.name} Won!`
-            : "Match Tied!"}
+          {isTie
+            ? "It's a Tie!"
+            : isWinner
+            ? "You Won!"
+            : `${winnerPlayer?.name || "Opponent"} Won!`}
         </h2>
-        <p className="mt-1 text-xs font-semibold text-amber-400">{summaryText}</p>
+        <p className="mt-1 text-xs font-semibold text-amber-400">
+          {isTie
+            ? `${minutes}-minute match tied at ${myScore} points each`
+            : isWinner
+            ? `Won the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}!`
+            : `Lost the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}`}
+        </p>
 
-        {/* Primary Scoreboard: Rounds Won (Hero) + Word Points (Secondary) */}
+        {/* Primary Scoreboard: Total Points */}
         <div className="my-4 grid grid-cols-2 gap-2.5">
           {/* Current Player Card */}
           <div
@@ -66,7 +80,7 @@ export function GameOverModal({
                 : "border-white/10 bg-black/40"
             }`}
           >
-            <div className="flex items-center justify-center gap-1">
+            <div className="flex items-center justify-center">
               <span className="truncate text-xs font-bold text-sky-400">
                 {currentPlayer.name} (You)
               </span>
@@ -77,16 +91,14 @@ export function GameOverModal({
               </span>
             )}
             <div className="mt-2">
-              <p className="font-mono text-3xl font-black text-white">
-                {myWins} <span className="text-base text-amber-400">★</span>
-              </p>
+              <p className="font-mono text-3xl font-black text-white">{myScore}</p>
               <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
-                {myWins === 1 ? "Round Won" : "Rounds Won"}
+                Points
               </p>
             </div>
             <div className="mt-2 border-t border-white/10 pt-1.5">
-              <p className="font-mono text-xs font-bold text-neutral-300">
-                {currentPlayer.score} word pts
+              <p className="text-[11px] font-semibold text-neutral-400">
+                {myWordsCount} {myWordsCount === 1 ? "word" : "words"}
               </p>
             </div>
           </div>
@@ -99,7 +111,7 @@ export function GameOverModal({
                 : "border-white/10 bg-black/40"
             }`}
           >
-            <div className="flex items-center justify-center gap-1">
+            <div className="flex items-center justify-center">
               <span className="truncate text-xs font-bold text-emerald-400">
                 {opponent?.name || "Opponent"}
               </span>
@@ -110,52 +122,24 @@ export function GameOverModal({
               </span>
             )}
             <div className="mt-2">
-              <p className="font-mono text-3xl font-black text-white">
-                {oppWins} <span className="text-base text-amber-400">★</span>
-              </p>
+              <p className="font-mono text-3xl font-black text-white">{oppScore}</p>
               <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
-                {oppWins === 1 ? "Round Won" : "Rounds Won"}
+                Points
               </p>
             </div>
             <div className="mt-2 border-t border-white/10 pt-1.5">
-              <p className="font-mono text-xs font-bold text-neutral-300">
-                {opponent?.score || 0} word pts
+              <p className="text-[11px] font-semibold text-neutral-400">
+                {oppWordsCount} {oppWordsCount === 1 ? "word" : "words"}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Round-by-Round Recap with Reasons */}
-        {roomState.roundHistory.length > 0 && (
-          <div className="mb-4 text-left text-xs">
-            <p className="mb-1.5 font-bold tracking-wider text-neutral-400 uppercase text-[10px]">
-              Match Rounds Breakdown
-            </p>
-            <div className="space-y-1.5 rounded-2xl border border-white/10 bg-black/40 p-2.5">
-              {roomState.roundHistory.map((rh, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl bg-white/5 px-2.5 py-2 border border-white/5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white">
-                      Round {rh.roundNumber}
-                      {typeof rh.wordCount === "number" && (
-                        <span className="ml-1.5 font-normal text-neutral-400">
-                          ({rh.wordCount} {rh.wordCount === 1 ? "word" : "words"})
-                        </span>
-                      )}
-                    </span>
-                    <span className="font-bold text-amber-400">
-                      {rh.winnerId === currentPlayer.id ? "You won" : `${rh.winnerName} won`}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-neutral-400">{rh.reason}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Match Summary */}
+        <div className="mb-4 rounded-2xl border border-white/10 bg-black/40 px-3 py-2.5 text-xs text-neutral-300 flex items-center justify-between">
+          <span>Match Length: <strong>{minutes} min</strong></span>
+          <span>Total Words: <strong>{roomState.wordChain.length}</strong></span>
+        </div>
 
         {/* Action Buttons */}
         <div className="space-y-2">
@@ -164,7 +148,7 @@ export function GameOverModal({
             type="button"
             className="w-full rounded-2xl bg-[#0ea5e9] py-3.5 text-base font-black text-white shadow-lg transition active:scale-95 hover:bg-[#0284c7]"
           >
-            Play Rematch 🔄
+            Play Rematch ({minutes} Min) 🔄
           </button>
           <button
             onClick={onLeaveRoom}

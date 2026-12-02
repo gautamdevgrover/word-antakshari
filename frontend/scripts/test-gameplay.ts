@@ -42,18 +42,20 @@ async function runGameplayTest() {
   ]);
   console.log("PASS: Both player sockets connected to server via WebSocket through Nginx.");
 
-  // Step 1: P1 creates room
+  // Step 1: P1 creates room (3-minute match)
   const createPromise = new Promise<{ room: any; player: any }>((resolve) => {
     socket1.once("room:created", resolve);
   });
-  socket1.emit("room:create", { playerName: "Player1" });
+  socket1.emit("room:create", { playerName: "Player1", matchDurationSeconds: 180 });
   const { room: createdRoom, player: player1 } = await createPromise;
 
   assert.ok(createdRoom.roomCode, "Room code should exist");
   assert.equal(createdRoom.roomCode.length, 5, "Room code should be 5 characters");
+  assert.equal(createdRoom.matchDurationSeconds, 180, "Match duration should be 180s (3 min)");
+  assert.equal(createdRoom.turnDurationSeconds, 30, "Turn duration should be 30s");
   assert.equal(player1.name, "Player1");
   assert.equal(createdRoom.status, "waiting");
-  console.log(`PASS: Room created with code "${createdRoom.roomCode}" by ${player1.name}.`);
+  console.log(`PASS: 3-min Room created with code "${createdRoom.roomCode}" by ${player1.name}.`);
 
   // Step 2: P2 joins room
   const joinPromise = new Promise<{ room: any; player: any }>((resolve) => {
@@ -80,10 +82,10 @@ async function runGameplayTest() {
   const activeRoom = await matchStartPromise;
 
   assert.equal(activeRoom.status, "active");
-  assert.equal(activeRoom.currentRound, 1);
+  assert.ok(activeRoom.matchEndsAt, "Match end timestamp should be set");
   assert.equal(activeRoom.currentTurnPlayerId, player1.id);
   assert.equal(activeRoom.requiredLetter, null, "First turn has no required letter");
-  console.log("PASS: Match started, Round 1 active, Player1's turn.");
+  console.log("PASS: Match started, 3-min clock & 30s turn active, Player1's turn.");
 
   // Step 4: P1 submits "apple"
   const p1WordPromise = waitForWord(socket1, "apple");

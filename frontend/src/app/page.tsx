@@ -12,17 +12,18 @@ export default function Home() {
     currentPlayer,
     errorMessage,
     rejectedReason,
+    rejectedId,
+    lastAcceptedWord,
     createRoom,
+    updateMatchDuration,
     joinRoom,
     startGame,
     submitWord,
-    readyForNextRound,
     requestRematch,
     leaveRoom,
     clearRejectedReason,
   } = useGameSocket();
 
-  // If not in a room, or room is still in waiting state, show Lobby
   if (!roomState || roomState.status === "waiting" || !currentPlayer) {
     return (
       <Lobby
@@ -31,6 +32,7 @@ export default function Home() {
         isConnected={isConnected}
         errorMessage={errorMessage}
         onCreateRoom={createRoom}
+        onUpdateDuration={updateMatchDuration}
         onJoinRoom={joinRoom}
         onStartGame={startGame}
         onLeaveRoom={leaveRoom}
@@ -38,15 +40,15 @@ export default function Home() {
     );
   }
 
-  // Active or Game Over match
   return (
     <>
       <Arena
         roomState={roomState}
         currentPlayer={currentPlayer}
         rejectedReason={rejectedReason}
+        rejectedId={rejectedId}
+        lastAcceptedWord={lastAcceptedWord}
         onSubmitWord={submitWord}
-        onReadyNextRound={readyForNextRound}
         onClearRejectedReason={clearRejectedReason}
       />
 

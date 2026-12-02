@@ -3,10 +3,10 @@ import { Server, Socket } from "socket.io";
 import { config } from "./config.js";
 import {
   createRoom,
+  updateMatchDuration,
   joinRoom,
   startMatch,
   submitWord,
-  readyNextRound,
   restartMatch,
   handleDisconnect,
 } from "./lib/gameEngine.js";
@@ -60,22 +60,53 @@ export function attachRealtime(server: HttpServer) {
   });
 
   io.on("connection", (socket: Socket) => {
-    // Helper to broadcast room updates with onTimeout support
-    const broadcastTimeout = (updatedRoom: RoomState) => {
+    const broadcastRoom = (updatedRoom: RoomState) => {
       io.to(updatedRoom.roomCode).emit("room:updated", updatedRoom);
     };
 
-    socket.on("room:create", async ({ playerName }: { playerName: string }) => {
-      try {
-        const { room, player } = await createRoom(playerName, socket.id);
-        socket.join(room.roomCode);
-        socket.emit("room:created", { room, player });
-        io.to(room.roomCode).emit("room:updated", room);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Failed to create room";
-        socket.emit("game:error", { message });
+    socket.on(
+      "room:create",
+      async ({
+        playerName,
+        matchDurationSeconds,
+      }: {
+        playerName: string;
+        matchDurationSeconds?: number;
+      }) => {
+        try {
+          const { room, player } = await createRoom(
+            playerName,
+            socket.id,
+            matchDurationSeconds
+          );
+          socket.join(room.roomCode);
+          socket.emit("room:created", { room, player });
+          io.to(room.roomCode).emit("room:updated", room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to create room";
+          socket.emit("game:error", { message });
+        }
       }
-    });
+    );
+
+    socket.on(
+      "room:update-duration",
+      async ({
+        roomCode,
+        matchDurationSeconds,
+      }: {
+        roomCode: string;
+        matchDurationSeconds: number;
+      }) => {
+        try {
+          const room = await updateMatchDuration(roomCode, socket.id, matchDurationSeconds);
+          io.to(room.roomCode).emit("room:updated", room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to update match duration";
+          socket.emit("game:error", { message });
+        }
+      }
+    );
 
     socket.on(
       "room:join",
@@ -94,7 +125,7 @@ export function attachRealtime(server: HttpServer) {
 
     socket.on("game:start", async ({ roomCode }: { roomCode: string }) => {
       try {
-        const room = await startMatch(roomCode, socket.id, broadcastTimeout);
+        const room = await startMatch(roomCode, socket.id, broadcastRoom);
         io.to(room.roomCode).emit("room:updated", room);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to start match";
@@ -106,7 +137,7 @@ export function attachRealtime(server: HttpServer) {
       "word:submit",
       async ({ roomCode, word }: { roomCode: string; word: string }) => {
         try {
-          const result = await submitWord(roomCode, socket.id, word, broadcastTimeout);
+          const result = await submitWord(roomCode, socket.id, word, broadcastRoom);
           io.to(result.room.roomCode).emit("word:accepted", {
             word: result.acceptedWord,
             score: result.score,
@@ -121,19 +152,9 @@ export function attachRealtime(server: HttpServer) {
       }
     );
 
-    socket.on("round:ready", async ({ roomCode }: { roomCode: string }) => {
-      try {
-        const room = await readyNextRound(roomCode, socket.id, broadcastTimeout);
-        io.to(room.roomCode).emit("room:updated", room);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Failed to ready for next round";
-        socket.emit("game:error", { message });
-      }
-    });
-
     socket.on("game:rematch", async ({ roomCode }: { roomCode: string }) => {
       try {
-        const room = await restartMatch(roomCode, broadcastTimeout);
+        const room = await restartMatch(roomCode, broadcastRoom);
         io.to(room.roomCode).emit("room:updated", room);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to restart match";
