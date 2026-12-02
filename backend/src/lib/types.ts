@@ -36,7 +36,7 @@ export interface RoomState {
   requiredLetter: string | null;
   lastWord: string | null;
   turnExpiresAt: number | null; // epoch ms
-  turnDurationSeconds: number; // default 15
+  turnDurationSeconds: number; // default 45
   roundHistory: RoundResult[];
   wordChain: WordEntry[];
 }

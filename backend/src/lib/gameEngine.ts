@@ -13,7 +13,7 @@ import { persistMatchResult } from "./matchPersistence.js";
 import type { Player, RoomState } from "./types.js";
 
 const CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DEFAULT_TURN_SECONDS = 15;
+const DEFAULT_TURN_SECONDS = 45;
 const TARGET_WINS = 2; // Best of 3
 
 const roomTimers = new Map<string, NodeJS.Timeout>();

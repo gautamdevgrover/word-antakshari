@@ -182,7 +182,7 @@ export function Lobby({
           </div>
 
           <div className="rounded-xl bg-amber-50 p-3 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-            💡 <strong>Game rules</strong>: Best of 3 rounds. 15 seconds per turn. Each word must start with the last letter of the previous word. No repeats!
+            💡 <strong>Game rules</strong>: Best of 3 rounds. 45 seconds per turn. Each word must start with the last letter of the previous word. No repeats!
           </div>
         </section>
 

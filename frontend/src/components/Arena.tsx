@@ -131,7 +131,7 @@ export function Arena({
     setCaretPos(Math.min(wordInput.length, pos));
   };
 
-  const maxTime = roomState.turnDurationSeconds || 15;
+  const maxTime = roomState.turnDurationSeconds || 45;
   const timerPercent = Math.min(100, Math.max(0, (timeLeft / maxTime) * 100));
 
   const requiredLetter = roomState.requiredLetter
