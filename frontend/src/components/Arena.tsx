@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   isSoundMuted,
   setSoundMuted,
@@ -10,8 +10,32 @@ import {
   playWordRejected,
   playTick,
   playTurnTimeout,
+  playChatPop,
 } from "../lib/sound";
-import type { Player, RoomState } from "../types/game";
+import type { ChatMessage, Player, RoomState, WordEntry } from "../types/game";
+
+const QUICK_CHAT_OPTIONS = [
+  "🔥 Nice!",
+  "😂 Haha",
+  "👏 Well played!",
+  "🤯 Crazy word!",
+  "😅 Tough letter!",
+  "⏰ Hurry up!",
+  "🤔 Thinking...",
+  "😎 Too easy!",
+  "🫣 Oops!",
+  "🙌 Let's go!",
+  "💀 Nooo!",
+  "🔥",
+  "😂",
+  "👏",
+  "❤️",
+  "🤯",
+];
+
+function isPureEmoji(text: string): boolean {
+  return /^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(text);
+}
 
 interface ArenaProps {
   roomState: RoomState;
@@ -26,7 +50,9 @@ interface ArenaProps {
     playerName: string;
     id: number;
   } | null;
+  chatMessages: ChatMessage[];
   onSubmitWord: (word: string) => void;
+  onSendQuickChat: (text: string) => void;
   onClearRejectedReason: () => void;
 }
 
@@ -43,7 +69,9 @@ export function Arena({
   rejectedReason,
   rejectedId,
   lastAcceptedWord,
+  chatMessages,
   onSubmitWord,
+  onSendQuickChat,
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
@@ -62,6 +90,8 @@ export function Arena({
   const prevStatusRef = useRef<string | null>(null);
   const lastAcceptedIdRef = useRef<number | null>(null);
   const lastRejectedIdRef = useRef<number | null>(null);
+  const lastChatIdRef = useRef<string | null>(null);
+  const lastChatSentAtRef = useRef<number>(0);
   const lastEventTsRef = useRef<number | null>(null);
   const lastTickTurnSecRef = useRef<number | null>(null);
   const lastTickMatchSecRef = useRef<number | null>(null);
@@ -167,10 +197,51 @@ export function Arena({
     }
   }, [roomState.lastEvent]);
 
+  // Sound on incoming quick chat message
+  useEffect(() => {
+    const latest = chatMessages[chatMessages.length - 1];
+    if (!latest || latest.id === lastChatIdRef.current) return;
+    lastChatIdRef.current = latest.id;
+    playChatPop(latest.playerId === currentPlayer.id);
+  }, [chatMessages, currentPlayer.id]);
+
   // Scroll chat to newest bubble smoothly
   useEffect(() => {
     scrollChatToBottom(true);
-  }, [roomState.wordChain.length, isMyTurn, scrollChatToBottom]);
+  }, [roomState.wordChain.length, chatMessages.length, isMyTurn, scrollChatToBottom]);
+
+  const handleQuickChatClick = useCallback(
+    (text: string) => {
+      unlockAudio();
+      const now = Date.now();
+      if (now - lastChatSentAtRef.current < 500) return;
+      lastChatSentAtRef.current = now;
+      onSendQuickChat(text);
+    },
+    [onSendQuickChat]
+  );
+
+  // Merge game words & quick chat messages chronologically
+  const feedItems = useMemo(() => {
+    type FeedItem =
+      | { kind: "word"; entry: WordEntry; sortKey: number }
+      | { kind: "chat"; msg: ChatMessage; sortKey: number };
+
+    const items: FeedItem[] = [
+      ...roomState.wordChain.map((entry) => ({
+        kind: "word" as const,
+        entry,
+        sortKey: entry.timestamp,
+      })),
+      ...chatMessages.map((msg) => ({
+        kind: "chat" as const,
+        msg,
+        sortKey: msg.timestamp,
+      })),
+    ];
+
+    return items.sort((a, b) => a.sortKey - b.sortKey);
+  }, [roomState.wordChain, chatMessages]);
 
   // Keep visible text scrolled so caret remains visible on long words
   useEffect(() => {
@@ -404,7 +475,7 @@ export function Arena({
           </div>
         )}
 
-        {roomState.wordChain.length === 0 ? (
+        {feedItems.length === 0 ? (
           <div className="my-auto flex flex-col items-center justify-center text-center py-12 opacity-85">
             <div className="rounded-2xl bg-white/90 px-4 py-3 shadow-xs border border-neutral-200">
               <p className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
@@ -418,12 +489,39 @@ export function Arena({
             </div>
           </div>
         ) : (
-          roomState.wordChain.map((entry, index) => {
+          feedItems.map((item, index) => {
+            if (item.kind === "chat") {
+              const { msg } = item;
+              const isMe = msg.playerId === currentPlayer.id;
+              const emojiOnly = isPureEmoji(msg.text);
+
+              return (
+                <div
+                  key={`chat-${msg.id}`}
+                  className={`flex ${isMe ? "justify-end" : "justify-start"}`}
+                >
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-full border shadow-xs backdrop-blur-xs ${
+                      emojiOnly ? "px-3 py-1.5 text-xl leading-none" : "px-3 py-1.5 text-xs font-semibold"
+                    } ${
+                      isMe
+                        ? "border-sky-300 bg-sky-100/95 text-sky-950"
+                        : "border-emerald-300 bg-emerald-100/95 text-emerald-950"
+                    }`}
+                  >
+                    {!emojiOnly && <span className="text-[11px] opacity-70">💬</span>}
+                    <span>{msg.text}</span>
+                  </div>
+                </div>
+              );
+            }
+
+            const { entry } = item;
             const isMe = entry.playerId === currentPlayer.id;
 
             if (isMe) {
               return (
-                <div key={index} className="flex items-center justify-end gap-2.5">
+                <div key={`word-${index}-${entry.timestamp}`} className="flex items-center justify-end gap-2.5">
                   <div className="flex flex-col items-end max-w-[75%]">
                     <div className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-base font-semibold text-white shadow-sm break-words max-w-full">
                       {entry.word}
@@ -444,7 +542,7 @@ export function Arena({
             }
 
             return (
-              <div key={index} className="flex items-center justify-start gap-2.5">
+              <div key={`word-${index}-${entry.timestamp}`} className="flex items-center justify-start gap-2.5">
                 <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-100 shadow-xs">
                   <svg className="h-6 w-6 text-emerald-700" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
@@ -485,13 +583,29 @@ export function Arena({
         )}
       </main>
 
-      {/* 3. BOTTOM INPUT BAR */}
-      <footer className="relative bg-black px-3 py-2 sm:py-3 shadow-2xl border-t border-neutral-900 z-30 shrink-0">
+      {/* 3. BOTTOM QUICK CHAT + INPUT BAR */}
+      <footer className="relative bg-black px-3 pt-1.5 pb-2 sm:pb-3 shadow-2xl border-t border-neutral-900 z-30 shrink-0">
         {rejectedReason && (
           <div className="absolute -top-11 left-4 right-4 rounded-xl bg-rose-600 px-3 py-2 text-center text-xs font-bold text-white shadow-lg animate-shake">
             ⚠️ {rejectedReason}
           </div>
         )}
+
+        {/* Quick Chat & Emoji Strip (keeps mobile keyboard steady on tap) */}
+        <div className="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {QUICK_CHAT_OPTIONS.map((text) => (
+            <button
+              key={text}
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleQuickChatClick(text)}
+              className="shrink-0 rounded-full border border-white/15 bg-neutral-900 px-2.5 py-1 text-xs font-semibold text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+            >
+              {text}
+            </button>
+          ))}
+        </div>
 
         <div className="flex items-center gap-2.5">
           {/* Starting Letter Badge */}

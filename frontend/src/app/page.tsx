@@ -14,11 +14,13 @@ export default function Home() {
     rejectedReason,
     rejectedId,
     lastAcceptedWord,
+    chatMessages,
     createRoom,
     updateMatchDuration,
     joinRoom,
     startGame,
     submitWord,
+    sendQuickChat,
     requestRematch,
     leaveRoom,
     clearRejectedReason,
@@ -48,7 +50,9 @@ export default function Home() {
         rejectedReason={rejectedReason}
         rejectedId={rejectedId}
         lastAcceptedWord={lastAcceptedWord}
+        chatMessages={chatMessages}
         onSubmitWord={submitWord}
+        onSendQuickChat={sendQuickChat}
         onClearRejectedReason={clearRejectedReason}
       />
 

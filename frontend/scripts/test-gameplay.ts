@@ -136,6 +136,16 @@ async function runGameplayTest() {
   assert.match(rejectedDuplicate.reason, /already been used/i);
   console.log(`PASS: Duplicate word "elephant" correctly rejected: ${rejectedDuplicate.reason}`);
 
+  // Step 10: P1 sends a quick chat reaction
+  const chatPromise = new Promise<any>((resolve) => {
+    socket2.once("chat:message", resolve);
+  });
+  socket1.emit("chat:send", { roomCode: createdRoom.roomCode, text: "🔥 Nice!" });
+  const chatMsg = await chatPromise;
+  assert.equal(chatMsg.text, "🔥 Nice!");
+  assert.equal(chatMsg.playerId, player1.id);
+  console.log(`PASS: Quick chat "${chatMsg.text}" delivered to opponent.`);
+
   // Disconnect cleanly
   socket1.disconnect();
   socket2.disconnect();

@@ -19,6 +19,14 @@ export interface WordEntry {
   timestamp: number;
 }
 
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  timestamp: number;
+}
+
 export interface RoundResult {
   roundNumber: number;
   winnerId: string;

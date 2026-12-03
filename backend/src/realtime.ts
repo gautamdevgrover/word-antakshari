@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { Server, Socket } from "socket.io";
 import { config } from "./config.js";
+import { getRoomState } from "./lib/gameState.js";
 import {
   createRoom,
   updateMatchDuration,
@@ -60,6 +62,7 @@ export function attachRealtime(server: HttpServer) {
   });
 
   io.on("connection", (socket: Socket) => {
+    let lastChatAt = 0;
     const broadcastRoom = (updatedRoom: RoomState) => {
       io.to(updatedRoom.roomCode).emit("room:updated", updatedRoom);
     };
@@ -161,6 +164,37 @@ export function attachRealtime(server: HttpServer) {
         socket.emit("game:error", { message });
       }
     });
+
+    socket.on(
+      "chat:send",
+      async ({ roomCode, text }: { roomCode: string; text: string }) => {
+        try {
+          if (typeof roomCode !== "string" || typeof text !== "string") return;
+          const cleanText = text.trim().slice(0, 40);
+          if (!cleanText) return;
+
+          const now = Date.now();
+          if (now - lastChatAt < 450) return; // gentle anti-spam cooldown
+
+          const room = await getRoomState(roomCode.trim().toUpperCase());
+          if (!room) return;
+
+          const sender = room.players.find((p) => p.socketId === socket.id);
+          if (!sender) return;
+
+          lastChatAt = now;
+          io.to(room.roomCode).emit("chat:message", {
+            id: randomUUID(),
+            playerId: sender.id,
+            playerName: sender.name,
+            text: cleanText,
+            timestamp: now,
+          });
+        } catch (err) {
+          console.error("Error handling chat message:", err);
+        }
+      }
+    );
 
     socket.on("disconnect", async () => {
       try {

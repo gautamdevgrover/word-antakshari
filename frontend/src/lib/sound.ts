@@ -183,3 +183,13 @@ export function playTie(): void {
   playTone(392.0, 0.15, { type: "triangle", gain: 0.15, delaySec: 0.15 });
   playTone(523.25, 0.3, { type: "triangle", gain: 0.16, delaySec: 0.3 });
 }
+
+/** Light playful bubble pop for quick chat reactions */
+export function playChatPop(isMine: boolean): void {
+  playTone(isMine ? 620 : 500, 0.06, {
+    type: "sine",
+    gain: 0.08,
+    delaySec: 0,
+    endFreq: isMine ? 820 : 680,
+  });
+}

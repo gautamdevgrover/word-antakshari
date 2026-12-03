@@ -19,3 +19,12 @@ body { margin: 0; background: #ffffff; color: #18392f; font-family: -apple-syste
 .animate-shake {
   animation: shake 0.35s ease-in-out;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
-import type { MatchDurationSeconds, Player, RoomState } from "../types/game";
+import type { ChatMessage, MatchDurationSeconds, Player, RoomState } from "../types/game";
 
 export function useGameSocket() {
   const socketRef = useRef<Socket | null>(null);
@@ -10,6 +10,7 @@ export function useGameSocket() {
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
@@ -47,6 +48,7 @@ export function useGameSocket() {
     socket.on("room:created", ({ room, player }: { room: RoomState; player: Player }) => {
       setRoomState(room);
       setCurrentPlayer(player);
+      setChatMessages([]);
       setErrorMessage(null);
       setRejectedEvent(null);
     });
@@ -54,18 +56,28 @@ export function useGameSocket() {
     socket.on("room:joined", ({ room, player }: { room: RoomState; player: Player }) => {
       setRoomState(room);
       setCurrentPlayer(player);
+      setChatMessages([]);
       setErrorMessage(null);
       setRejectedEvent(null);
     });
 
     socket.on("room:updated", (room: RoomState) => {
-      setRoomState(room);
+      setRoomState((prevRoom) => {
+        if (prevRoom?.status === "game_over" && room.status === "active") {
+          setChatMessages([]);
+        }
+        return room;
+      });
       setCurrentPlayer((prev) => {
         if (!prev) return prev;
         const updated = room.players.find((p) => p.id === prev.id);
         return updated || prev;
       });
       setRejectedEvent(null);
+    });
+
+    socket.on("chat:message", (msg: ChatMessage) => {
+      setChatMessages((prev) => [...prev.slice(-49), msg]);
     });
 
     socket.on(
@@ -155,12 +167,27 @@ export function useGameSocket() {
     if (!socketRef.current || !roomState) return;
     setErrorMessage(null);
     setRejectedEvent(null);
+    setChatMessages([]);
     socketRef.current.emit("game:rematch", { roomCode: roomState.roomCode });
   }, [roomState]);
+
+  const sendQuickChat = useCallback(
+    (text: string) => {
+      if (!socketRef.current || !roomState) return;
+      const clean = text.trim();
+      if (!clean) return;
+      socketRef.current.emit("chat:send", {
+        roomCode: roomState.roomCode,
+        text: clean,
+      });
+    },
+    [roomState]
+  );
 
   const leaveRoom = useCallback(() => {
     setRoomState(null);
     setCurrentPlayer(null);
+    setChatMessages([]);
     setErrorMessage(null);
     setRejectedEvent(null);
     setLastAcceptedWord(null);
@@ -178,11 +205,13 @@ export function useGameSocket() {
     rejectedReason: rejectedEvent?.reason ?? null,
     rejectedId: rejectedEvent?.id ?? null,
     lastAcceptedWord,
+    chatMessages,
     createRoom,
     updateMatchDuration,
     joinRoom,
     startGame,
     submitWord,
+    sendQuickChat,
     requestRematch,
     leaveRoom,
     clearRejectedReason,
