@@ -6,11 +6,15 @@ import type { ChatMessage, MatchDurationSeconds, Player, RoomState } from "../ty
 
 export function useGameSocket() {
   const socketRef = useRef<Socket | null>(null);
+  const currentPlayerIdRef = useRef<string | null>(null);
+  const typingClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [isConnected, setIsConnected] = useState(false);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
+  const [isOpponentTyping, setIsOpponentTyping] = useState(false);
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
@@ -20,6 +24,14 @@ export function useGameSocket() {
     playerName: string;
     id: number;
   } | null>(null);
+
+  const clearOpponentTyping = useCallback(() => {
+    if (typingClearTimeoutRef.current) {
+      clearTimeout(typingClearTimeoutRef.current);
+      typingClearTimeoutRef.current = null;
+    }
+    setIsOpponentTyping(false);
+  }, []);
 
   useEffect(() => {
     const socket = io({
@@ -38,6 +50,7 @@ export function useGameSocket() {
 
     socket.on("disconnect", () => {
       setIsConnected(false);
+      clearOpponentTyping();
     });
 
     socket.on("connect_error", (err) => {
@@ -46,17 +59,21 @@ export function useGameSocket() {
     });
 
     socket.on("room:created", ({ room, player }: { room: RoomState; player: Player }) => {
+      currentPlayerIdRef.current = player.id;
       setRoomState(room);
       setCurrentPlayer(player);
-      setChatMessages([]);
+      setLatestChatMessage(null);
+      clearOpponentTyping();
       setErrorMessage(null);
       setRejectedEvent(null);
     });
 
     socket.on("room:joined", ({ room, player }: { room: RoomState; player: Player }) => {
+      currentPlayerIdRef.current = player.id;
       setRoomState(room);
       setCurrentPlayer(player);
-      setChatMessages([]);
+      setLatestChatMessage(null);
+      clearOpponentTyping();
       setErrorMessage(null);
       setRejectedEvent(null);
     });
@@ -64,7 +81,13 @@ export function useGameSocket() {
     socket.on("room:updated", (room: RoomState) => {
       setRoomState((prevRoom) => {
         if (prevRoom?.status === "game_over" && room.status === "active") {
-          setChatMessages([]);
+          setLatestChatMessage(null);
+        }
+        if (
+          prevRoom?.currentTurnPlayerId !== room.currentTurnPlayerId ||
+          room.status !== "active"
+        ) {
+          clearOpponentTyping();
         }
         return room;
       });
@@ -76,8 +99,26 @@ export function useGameSocket() {
       setRejectedEvent(null);
     });
 
+    socket.on(
+      "player:typing",
+      ({ playerId, isTyping }: { playerId: string; isTyping: boolean }) => {
+        if (playerId === currentPlayerIdRef.current) return;
+        if (typingClearTimeoutRef.current) {
+          clearTimeout(typingClearTimeoutRef.current);
+          typingClearTimeoutRef.current = null;
+        }
+        setIsOpponentTyping(isTyping);
+        if (isTyping) {
+          typingClearTimeoutRef.current = setTimeout(() => {
+            setIsOpponentTyping(false);
+            typingClearTimeoutRef.current = null;
+          }, 3500);
+        }
+      }
+    );
+
     socket.on("chat:message", (msg: ChatMessage) => {
-      setChatMessages((prev) => [...prev.slice(-49), msg]);
+      setLatestChatMessage(msg);
     });
 
     socket.on(
@@ -88,6 +129,9 @@ export function useGameSocket() {
         nextLetter: string;
         submittingPlayer: Player;
       }) => {
+        if (data.submittingPlayer.id !== currentPlayerIdRef.current) {
+          clearOpponentTyping();
+        }
         setLastAcceptedWord({
           word: data.word,
           score: data.score,
@@ -109,9 +153,10 @@ export function useGameSocket() {
     });
 
     return () => {
+      clearOpponentTyping();
       socket.disconnect();
     };
-  }, []);
+  }, [clearOpponentTyping]);
 
   const createRoom = useCallback(
     (playerName: string, matchDurationSeconds: MatchDurationSeconds = 300) => {
@@ -163,13 +208,25 @@ export function useGameSocket() {
     [roomState]
   );
 
+  const emitTyping = useCallback(
+    (isTyping: boolean) => {
+      if (!socketRef.current || !roomState) return;
+      socketRef.current.emit("typing:status", {
+        roomCode: roomState.roomCode,
+        isTyping,
+      });
+    },
+    [roomState]
+  );
+
   const requestRematch = useCallback(() => {
     if (!socketRef.current || !roomState) return;
     setErrorMessage(null);
     setRejectedEvent(null);
-    setChatMessages([]);
+    setLatestChatMessage(null);
+    clearOpponentTyping();
     socketRef.current.emit("game:rematch", { roomCode: roomState.roomCode });
-  }, [roomState]);
+  }, [roomState, clearOpponentTyping]);
 
   const sendQuickChat = useCallback(
     (text: string) => {
@@ -185,13 +242,15 @@ export function useGameSocket() {
   );
 
   const leaveRoom = useCallback(() => {
+    currentPlayerIdRef.current = null;
     setRoomState(null);
     setCurrentPlayer(null);
-    setChatMessages([]);
+    setLatestChatMessage(null);
+    clearOpponentTyping();
     setErrorMessage(null);
     setRejectedEvent(null);
     setLastAcceptedWord(null);
-  }, []);
+  }, [clearOpponentTyping]);
 
   const clearRejectedReason = useCallback(() => {
     setRejectedEvent(null);
@@ -205,12 +264,14 @@ export function useGameSocket() {
     rejectedReason: rejectedEvent?.reason ?? null,
     rejectedId: rejectedEvent?.id ?? null,
     lastAcceptedWord,
-    chatMessages,
+    latestChatMessage,
+    isOpponentTyping,
     createRoom,
     updateMatchDuration,
     joinRoom,
     startGame,
     submitWord,
+    emitTyping,
     sendQuickChat,
     requestRematch,
     leaveRoom,

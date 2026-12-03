@@ -141,6 +141,10 @@ export function attachRealtime(server: HttpServer) {
       async ({ roomCode, word }: { roomCode: string; word: string }) => {
         try {
           const result = await submitWord(roomCode, socket.id, word, broadcastRoom);
+          socket.to(result.room.roomCode).emit("player:typing", {
+            playerId: result.submittingPlayer.id,
+            isTyping: false,
+          });
           io.to(result.room.roomCode).emit("word:accepted", {
             word: result.acceptedWord,
             score: result.score,
@@ -196,10 +200,38 @@ export function attachRealtime(server: HttpServer) {
       }
     );
 
+    socket.on(
+      "typing:status",
+      async ({ roomCode, isTyping }: { roomCode: string; isTyping: boolean }) => {
+        try {
+          if (typeof roomCode !== "string") return;
+          const room = await getRoomState(roomCode.trim().toUpperCase());
+          if (!room || room.status !== "active") return;
+
+          const sender = room.players.find((p) => p.socketId === socket.id);
+          if (!sender) return;
+
+          socket.to(room.roomCode).emit("player:typing", {
+            playerId: sender.id,
+            isTyping: Boolean(isTyping),
+          });
+        } catch (err) {
+          console.error("Error handling typing status:", err);
+        }
+      }
+    );
+
     socket.on("disconnect", async () => {
       try {
         const room = await handleDisconnect(socket.id);
         if (room) {
+          const disconnectedPlayer = room.players.find((p) => p.socketId === socket.id);
+          if (disconnectedPlayer) {
+            socket.to(room.roomCode).emit("player:typing", {
+              playerId: disconnectedPlayer.id,
+              isTyping: false,
+            });
+          }
           io.to(room.roomCode).emit("room:updated", room);
         }
       } catch (err) {
