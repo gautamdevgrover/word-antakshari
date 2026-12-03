@@ -181,6 +181,27 @@ export async function joinRoom(
   return { room, player: newPlayer };
 }
 
+export async function rejoinRoom(
+  roomCode: string,
+  playerId: string,
+  socketId: string
+): Promise<{ room: RoomState; player: Player } | null> {
+  if (!roomCode || !playerId) return null;
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+  if (!room) return null;
+
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player) return null;
+
+  player.socketId = socketId;
+  player.connected = true;
+  await saveRoomState(room);
+  await associateSocket(socketId, code, player.id);
+
+  return { room, player };
+}
+
 function startActiveClock(
   room: RoomState,
   onRoomUpdated: (room: RoomState) => void
@@ -493,7 +514,7 @@ export async function handleDisconnect(socketId: string): Promise<RoomState | nu
   if (!room) return null;
 
   const player = room.players.find((p) => p.id === assoc.playerId);
-  if (player) {
+  if (player && player.socketId === socketId) {
     player.connected = false;
     await saveRoomState(room);
   }

@@ -49,6 +49,7 @@ export default function Home() {
       <Arena
         roomState={roomState}
         currentPlayer={currentPlayer}
+        isConnected={isConnected}
         rejectedReason={rejectedReason}
         rejectedId={rejectedId}
         lastAcceptedWord={lastAcceptedWord}

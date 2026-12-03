@@ -38,6 +38,9 @@ export function Lobby({
   const [matchDuration, setMatchDuration] = useState<MatchDurationSeconds>(300);
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<"create" | "join">("create");
+  const [installPrompt, setInstallPrompt] = useState<
+    (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
+  >(null);
 
   useEffect(() => {
     const saved = localStorage.getItem("word_antakshari_name");
@@ -49,7 +52,31 @@ export function Lobby({
       setRoomCodeInput(code.toUpperCase());
       setMode("join");
     }
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(
+        e as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+      );
+    };
+    const onInstalled = () => setInstallPrompt(null);
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
   }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setInstallPrompt(null);
+    }
+  };
 
   const handleNameChange = (val: string) => {
     setPlayerName(val);
@@ -422,15 +449,28 @@ export function Lobby({
         )}
       </div>
 
-      <footer className="mt-4 rounded-2xl border border-emerald-900/10 bg-white/70 p-4 text-center shadow-xs">
-        <p className="text-xs text-emerald-950/60 font-medium">Example Chain:</p>
-        <p className="mt-1 flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-900">
-          <span>Apple</span>
-          <span className="text-emerald-500 font-bold">→</span>
-          <span>Elephant</span>
-          <span className="text-emerald-500 font-bold">→</span>
-          <span>Tiger</span>
-        </p>
+      <footer className="mt-4 space-y-3">
+        {installPrompt && (
+          <button
+            type="button"
+            onClick={handleInstallApp}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-800/20 bg-emerald-100/80 py-2.5 text-xs font-bold text-emerald-950 shadow-xs transition active:scale-95 hover:bg-emerald-100"
+          >
+            <span>📲</span>
+            <span>Install App for Full-Screen Play</span>
+          </button>
+        )}
+
+        <div className="rounded-2xl border border-emerald-900/10 bg-white/70 p-4 text-center shadow-xs">
+          <p className="text-xs text-emerald-950/60 font-medium">Example Chain:</p>
+          <p className="mt-1 flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-900">
+            <span>Apple</span>
+            <span className="text-emerald-500 font-bold">→</span>
+            <span>Elephant</span>
+            <span className="text-emerald-500 font-bold">→</span>
+            <span>Tiger</span>
+          </p>
+        </div>
       </footer>
     </main>
   );

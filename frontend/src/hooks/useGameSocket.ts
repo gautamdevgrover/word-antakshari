@@ -4,6 +4,46 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
 import type { ChatMessage, MatchDurationSeconds, Player, RoomState } from "../types/game";
 
+const SESSION_KEY = "word_antakshari_session";
+
+interface SavedSession {
+  roomCode: string;
+  playerId: string;
+}
+
+function saveSession(roomCode: string, playerId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ roomCode, playerId }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readSession(): SavedSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSession>;
+    if (parsed.roomCode && parsed.playerId) {
+      return { roomCode: parsed.roomCode, playerId: parsed.playerId };
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return null;
+}
+
+function clearSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function useGameSocket() {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
@@ -37,8 +77,9 @@ export function useGameSocket() {
     const socket = io({
       transports: ["websocket", "polling"],
       reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 800,
+      reconnectionDelayMax: 4000,
     });
 
     socketRef.current = socket;
@@ -46,6 +87,23 @@ export function useGameSocket() {
     socket.on("connect", () => {
       setIsConnected(true);
       setErrorMessage(null);
+
+      // Auto-rejoin saved room on page refresh or network drop
+      const saved = readSession();
+      if (saved) {
+        const urlRoom = new URLSearchParams(window.location.search)
+          .get("room")
+          ?.trim()
+          .toUpperCase();
+        if (urlRoom && urlRoom !== saved.roomCode.toUpperCase()) {
+          clearSession();
+        } else {
+          socket.emit("room:rejoin", {
+            roomCode: saved.roomCode,
+            playerId: saved.playerId,
+          });
+        }
+      }
     });
 
     socket.on("disconnect", () => {
@@ -60,6 +118,7 @@ export function useGameSocket() {
 
     socket.on("room:created", ({ room, player }: { room: RoomState; player: Player }) => {
       currentPlayerIdRef.current = player.id;
+      saveSession(room.roomCode, player.id);
       setRoomState(room);
       setCurrentPlayer(player);
       setLatestChatMessage(null);
@@ -70,12 +129,20 @@ export function useGameSocket() {
 
     socket.on("room:joined", ({ room, player }: { room: RoomState; player: Player }) => {
       currentPlayerIdRef.current = player.id;
+      saveSession(room.roomCode, player.id);
       setRoomState(room);
       setCurrentPlayer(player);
       setLatestChatMessage(null);
       clearOpponentTyping();
       setErrorMessage(null);
       setRejectedEvent(null);
+    });
+
+    socket.on("room:rejoin-failed", () => {
+      clearSession();
+      currentPlayerIdRef.current = null;
+      setRoomState(null);
+      setCurrentPlayer(null);
     });
 
     socket.on("room:updated", (room: RoomState) => {
@@ -161,6 +228,7 @@ export function useGameSocket() {
   const createRoom = useCallback(
     (playerName: string, matchDurationSeconds: MatchDurationSeconds = 300) => {
       if (!socketRef.current) return;
+      clearSession();
       setErrorMessage(null);
       setRejectedEvent(null);
       socketRef.current.emit("room:create", { playerName, matchDurationSeconds });
@@ -182,6 +250,7 @@ export function useGameSocket() {
 
   const joinRoom = useCallback((roomCode: string, playerName: string) => {
     if (!socketRef.current) return;
+    clearSession();
     setErrorMessage(null);
     setRejectedEvent(null);
     socketRef.current.emit("room:join", {
@@ -242,6 +311,7 @@ export function useGameSocket() {
   );
 
   const leaveRoom = useCallback(() => {
+    clearSession();
     currentPlayerIdRef.current = null;
     setRoomState(null);
     setCurrentPlayer(null);

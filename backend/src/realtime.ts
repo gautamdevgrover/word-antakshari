@@ -7,6 +7,7 @@ import {
   createRoom,
   updateMatchDuration,
   joinRoom,
+  rejoinRoom,
   startMatch,
   submitWord,
   restartMatch,
@@ -122,6 +123,29 @@ export function attachRealtime(server: HttpServer) {
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to join room";
           socket.emit("game:error", { message });
+        }
+      }
+    );
+
+    socket.on(
+      "room:rejoin",
+      async ({ roomCode, playerId }: { roomCode: string; playerId: string }) => {
+        try {
+          if (typeof roomCode !== "string" || typeof playerId !== "string") {
+            socket.emit("room:rejoin-failed");
+            return;
+          }
+          const result = await rejoinRoom(roomCode, playerId, socket.id);
+          if (!result) {
+            socket.emit("room:rejoin-failed");
+            return;
+          }
+          socket.join(result.room.roomCode);
+          socket.emit("room:joined", { room: result.room, player: result.player });
+          socket.to(result.room.roomCode).emit("room:updated", result.room);
+        } catch (err) {
+          console.error("Error rejoining room:", err);
+          socket.emit("room:rejoin-failed");
         }
       }
     );

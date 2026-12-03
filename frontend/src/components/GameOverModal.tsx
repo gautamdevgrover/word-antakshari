@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { playVictory, playDefeat, playTie } from "../lib/sound";
+import { ConfettiBurst } from "./ConfettiBurst";
 import type { Player, RoomState } from "../types/game";
 
 interface GameOverModalProps {
@@ -51,9 +52,21 @@ export function GameOverModal({
     (w) => w.playerId === opponent?.id
   ).length;
 
+  // Match Highlights
+  const longestWord = roomState.wordChain.reduce(
+    (best, cur) => (!best || cur.word.length > best.word.length ? cur : best),
+    null as (typeof roomState.wordChain)[number] | null
+  );
+  const highestScoringWord = roomState.wordChain.reduce(
+    (best, cur) => (!best || cur.score > best.score ? cur : best),
+    null as (typeof roomState.wordChain)[number] | null
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl max-h-[92dvh] overflow-y-auto">
+      {isWinner && <ConfettiBurst />}
+
+      <div className="relative z-10 w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl max-h-[92dvh] overflow-y-auto">
         <div className="text-5xl">{isTie ? "🤝" : isWinner ? "🏆" : "😔"}</div>
         <h2 className="mt-2.5 text-2xl font-black">
           {isTie
@@ -135,10 +148,38 @@ export function GameOverModal({
           </div>
         </div>
 
-        {/* Match Summary */}
-        <div className="mb-4 rounded-2xl border border-white/10 bg-black/40 px-3 py-2.5 text-xs text-neutral-300 flex items-center justify-between">
-          <span>Match Length: <strong>{minutes} min</strong></span>
-          <span>Total Words: <strong>{roomState.wordChain.length}</strong></span>
+        {/* Match Highlights */}
+        <div className="mb-4 space-y-2 rounded-2xl border border-white/10 bg-black/40 p-3 text-left text-xs">
+          <div className="flex items-center justify-between text-neutral-300 pb-1.5 border-b border-white/10">
+            <span>
+              Match: <strong>{minutes} min</strong>
+            </span>
+            <span>
+              Total Words: <strong>{roomState.wordChain.length}</strong>
+            </span>
+          </div>
+
+          {longestWord && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-neutral-400">📏 Longest Word</span>
+              <span className="truncate font-bold text-sky-300">
+                {longestWord.word.toUpperCase()} ({longestWord.word.length}) •{" "}
+                {longestWord.playerId === currentPlayer.id ? "You" : longestWord.playerName}
+              </span>
+            </div>
+          )}
+
+          {highestScoringWord && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-neutral-400">🔥 Top Scorer</span>
+              <span className="truncate font-bold text-amber-300">
+                {highestScoringWord.word.toUpperCase()} (+{highestScoringWord.score} pts) •{" "}
+                {highestScoringWord.playerId === currentPlayer.id
+                  ? "You"
+                  : highestScoringWord.playerName}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons */}

@@ -156,8 +156,28 @@ async function runGameplayTest() {
   assert.equal(typingEvt.isTyping, true);
   console.log("PASS: Real-time typing indicator delivered to opponent.");
 
-  // Disconnect cleanly
+  // Step 12: P1 disconnects and reconnects via room:rejoin
   socket1.disconnect();
+  const socket1Rejoined = io(base, {
+    transports: ["websocket"],
+    extraHeaders: { Origin: base },
+  });
+  await new Promise<void>((resolve) => socket1Rejoined.on("connect", resolve));
+
+  const rejoinPromise = new Promise<any>((resolve) => {
+    socket1Rejoined.once("room:joined", resolve);
+  });
+  socket1Rejoined.emit("room:rejoin", {
+    roomCode: createdRoom.roomCode,
+    playerId: player1.id,
+  });
+  const { room: rejoinedRoom, player: rejoinedPlayer1 } = await rejoinPromise;
+  assert.equal(rejoinedPlayer1.id, player1.id);
+  assert.equal(rejoinedRoom.wordChain.length, 3);
+  console.log("PASS: Auto-rejoin restored live match state cleanly.");
+
+  // Disconnect cleanly
+  socket1Rejoined.disconnect();
   socket2.disconnect();
 
   console.log("=== ALL MULTIPLAYER GAMEPLAY INTEGRATION TESTS PASSED! ===");

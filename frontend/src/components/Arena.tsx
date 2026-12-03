@@ -37,9 +37,19 @@ function isPureEmoji(text: string): boolean {
   return /^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(text);
 }
 
+interface WordMeaningResult {
+  found: boolean;
+  word: string;
+  phonetic?: string;
+  partOfSpeech?: string;
+  definition?: string;
+  example?: string;
+}
+
 interface ArenaProps {
   roomState: RoomState;
   currentPlayer: Player;
+  isConnected: boolean;
   rejectedReason: string | null;
   rejectedId: number | null;
   lastAcceptedWord: {
@@ -68,6 +78,7 @@ function formatClock(totalSeconds: number): string {
 export function Arena({
   roomState,
   currentPlayer,
+  isConnected,
   rejectedReason,
   rejectedId,
   lastAcceptedWord,
@@ -87,11 +98,15 @@ export function Arena({
   const [eventBanner, setEventBanner] = useState<string | null>(null);
   const [myReaction, setMyReaction] = useState<ChatMessage | null>(null);
   const [oppReaction, setOppReaction] = useState<ChatMessage | null>(null);
+  const [peekWord, setPeekWord] = useState<string | null>(null);
+  const [peekLoading, setPeekLoading] = useState(false);
+  const [peekData, setPeekData] = useState<WordMeaningResult | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const chatContainerRef = useRef<HTMLElement>(null);
   const visibleTextRef = useRef<HTMLDivElement>(null);
+  const meaningCacheRef = useRef<Map<string, WordMeaningResult>>(new Map());
   const prevChainLenRef = useRef(roomState.wordChain.length);
   const prevStatusRef = useRef<string | null>(null);
   const lastAcceptedIdRef = useRef<number | null>(null);
@@ -375,6 +390,37 @@ export function Arena({
     [onSendQuickChat]
   );
 
+  const handlePeekWord = useCallback(async (rawWord: string) => {
+    const word = rawWord.trim().toLowerCase();
+    setPeekWord(word);
+
+    const cached = meaningCacheRef.current.get(word);
+    if (cached) {
+      setPeekData(cached);
+      setPeekLoading(false);
+      return;
+    }
+
+    setPeekData(null);
+    setPeekLoading(true);
+    try {
+      const res = await fetch(`/api/word/${encodeURIComponent(word)}`, {
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!res.ok) {
+        setPeekData({ found: false, word });
+      } else {
+        const data = (await res.json()) as WordMeaningResult;
+        meaningCacheRef.current.set(word, data);
+        setPeekData(data);
+      }
+    } catch {
+      setPeekData({ found: false, word });
+    } finally {
+      setPeekLoading(false);
+    }
+  }, []);
+
   const syncCaretFromInput = (el: HTMLInputElement) => {
     const pos = el.selectionStart ?? wordInput.length;
     setCaretPos(Math.min(wordInput.length, pos));
@@ -503,7 +549,11 @@ export function Arena({
                 <p className="truncate text-xs font-bold text-white leading-tight">
                   {opponent?.name || "Opponent"}
                 </p>
-                {roomState.status === "active" && !isMyTurn ? (
+                {opponent && !opponent.connected ? (
+                  <p className="text-[10px] font-bold text-amber-400 animate-pulse leading-tight">
+                    Offline • reconnecting
+                  </p>
+                ) : roomState.status === "active" && !isMyTurn ? (
                   showOpponentTyping ? (
                     <p className="text-[10px] font-bold text-emerald-300 animate-pulse leading-tight">
                       typing...
@@ -615,9 +665,23 @@ export function Arena({
         ref={chatContainerRef}
         className="honeycomb-bg relative flex-1 overflow-y-auto overscroll-contain px-4 py-5 space-y-4"
       >
+        {!isConnected && (
+          <div className="sticky top-0 z-20 mx-auto max-w-xs rounded-full bg-rose-600 px-3.5 py-1.5 text-center text-xs font-bold text-white shadow-md animate-pulse">
+            🔄 Connection lost — reconnecting...
+          </div>
+        )}
+
         {eventBanner && (
           <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3.5 py-1.5 text-center text-xs font-bold text-black shadow-md">
             ⏱ {eventBanner}
+          </div>
+        )}
+
+        {roomState.wordChain.length > 0 && (
+          <div className="text-center">
+            <span className="inline-block rounded-full bg-white/85 px-2.5 py-0.5 text-[10px] font-semibold text-neutral-500 border border-neutral-200/80 shadow-2xs">
+              💡 Tap any word for its meaning
+            </span>
           </div>
         )}
 
@@ -645,10 +709,16 @@ export function Arena({
                   className="flex items-center justify-end gap-2.5"
                 >
                   <div className="flex flex-col items-end max-w-[75%]">
-                    <div className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-base font-semibold text-white shadow-sm break-words max-w-full">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void handlePeekWord(entry.word)}
+                      className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-left text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95"
+                    >
                       {entry.word}
                       <span className="absolute -right-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-[#0284c7]" />
-                    </div>
+                    </button>
                     <span className="mt-0.5 text-[10px] font-bold text-neutral-500 mr-2">
                       +{entry.score} pts
                     </span>
@@ -675,10 +745,16 @@ export function Arena({
                 </div>
 
                 <div className="flex flex-col items-start max-w-[75%]">
-                  <div className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-base font-semibold text-white shadow-sm break-words max-w-full">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void handlePeekWord(entry.word)}
+                    className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-left text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95"
+                  >
                     {entry.word}
                     <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-[#059669]" />
-                  </div>
+                  </button>
                   <span className="mt-0.5 text-[10px] font-bold text-neutral-500 ml-2">
                     +{entry.score} pts
                   </span>
@@ -849,6 +925,64 @@ export function Arena({
           </button>
         </div>
       </footer>
+
+      {/* 4. WORD MEANING PEEK MODAL */}
+      {peekWord && (
+        <div
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => setPeekWord(null)}
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-2xl border border-white/15 bg-neutral-900 p-4 text-left text-white shadow-2xl animate-pop-in"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-black uppercase tracking-wide text-sky-300">
+                  {peekWord}
+                </h3>
+                {peekData?.phonetic && (
+                  <p className="text-xs font-mono text-neutral-400">{peekData.phonetic}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => setPeekWord(null)}
+                aria-label="Close definition"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-xs font-bold text-neutral-300 hover:bg-white/20"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-3 text-xs leading-relaxed text-neutral-200">
+              {peekLoading ? (
+                <p className="text-neutral-400 animate-pulse">Looking up definition...</p>
+              ) : peekData?.found ? (
+                <div className="space-y-2">
+                  {peekData.partOfSpeech && (
+                    <span className="inline-block rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 uppercase">
+                      {peekData.partOfSpeech}
+                    </span>
+                  )}
+                  <p>{peekData.definition}</p>
+                  {peekData.example && (
+                    <p className="italic text-neutral-400 border-l-2 border-sky-500/50 pl-2">
+                      “{peekData.example}”
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-neutral-400">
+                  Definition not available in the quick dictionary, though this word is valid in the game!
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
