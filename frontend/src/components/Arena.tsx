@@ -148,6 +148,7 @@ export function Arena({
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showQuickChat, setShowQuickChat] = useState(false);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
+  const [pasteBlockedMsg, setPasteBlockedMsg] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -162,6 +163,7 @@ export function Arena({
   const lastChatSentAtRef = useRef<number>(0);
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pasteBlockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingEmitAtRef = useRef<number>(0);
   const isCurrentlyTypingRef = useRef<boolean>(false);
   const lastEventTsRef = useRef<number | null>(null);
@@ -217,6 +219,16 @@ export function Arena({
     }
   }, [onTypingChange]);
 
+  const notifyPasteBlocked = useCallback(() => {
+    playWordRejected();
+    setPasteBlockedMsg("Copy-paste is disabled! Type your word.");
+    if (pasteBlockedTimerRef.current) clearTimeout(pasteBlockedTimerRef.current);
+    pasteBlockedTimerRef.current = setTimeout(() => {
+      setPasteBlockedMsg(null);
+      pasteBlockedTimerRef.current = null;
+    }, 2200);
+  }, []);
+
   // Cleanup timers on unmount
   useEffect(() => {
     const reactionTimers = reactionTimersRef.current;
@@ -224,6 +236,7 @@ export function Arena({
       reactionTimers.forEach((timer) => clearTimeout(timer));
       reactionTimers.clear();
       if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+      if (pasteBlockedTimerRef.current) clearTimeout(pasteBlockedTimerRef.current);
     };
   }, []);
 
@@ -427,10 +440,29 @@ export function Arena({
     if (!isMyTurn || roomState.status !== "active") {
       return;
     }
+
+    const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || "";
+    if (
+      inputType.startsWith("insertFromPaste") ||
+      inputType.startsWith("insertFromDrop") ||
+      inputType.startsWith("insertFromYank")
+    ) {
+      e.target.value = wordInput;
+      notifyPasteBlocked();
+      return;
+    }
+
     const raw = e.target.value;
     const rawCaret = e.target.selectionStart ?? raw.length;
     const sanitizedBeforeCaret = raw.slice(0, rawCaret).replace(/[^a-zA-Z]/g, "");
     const sanitized = raw.replace(/[^a-zA-Z]/g, "").toLowerCase();
+
+    // Reject multi-character bursts (e.g. Gboard clipboard chips / OS autofill / paste bypass)
+    if (sanitized.length - wordInput.length > 1) {
+      e.target.value = wordInput;
+      notifyPasteBlocked();
+      return;
+    }
 
     setWordInput(sanitized);
     setCaretPos(Math.min(sanitized.length, sanitizedBeforeCaret.length));
@@ -553,8 +585,19 @@ export function Arena({
   return (
     <div
       onPointerDown={() => unlockAudio()}
+      onCopy={(e) => e.preventDefault()}
+      onCut={(e) => e.preventDefault()}
+      onPaste={(e) => {
+        e.preventDefault();
+        notifyPasteBlocked();
+      }}
       className="fixed inset-x-0 top-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
-      style={{ height: viewportHeight ? `${viewportHeight}px` : "100dvh" }}
+      style={{
+        height: viewportHeight ? `${viewportHeight}px` : "100dvh",
+        WebkitUserSelect: "none",
+        userSelect: "none",
+        WebkitTouchCallout: "none",
+      }}
     >
       {/* 1. COMPACT TOP HEADER + SINGLE-ROW PLAYER BAR (2P / 3P / 4P) */}
       <div className="relative z-30 shrink-0 bg-black text-white shadow-md">
@@ -1000,9 +1043,9 @@ export function Arena({
             : "border-t border-neutral-900"
         }`}
       >
-        {rejectedReason && (
+        {(pasteBlockedMsg || rejectedReason) && (
           <div className="absolute -top-10 left-3 right-3 rounded-xl bg-rose-600 px-3 py-1.5 text-center text-xs font-bold text-white shadow-lg animate-shake">
-            ⚠️ {rejectedReason}
+            {pasteBlockedMsg ? `🚫 ${pasteBlockedMsg}` : `⚠️ ${rejectedReason}`}
           </div>
         )}
 
@@ -1114,10 +1157,40 @@ export function Arena({
                 stopTypingSignal();
               }}
               onChange={handleInputChange}
+              onBeforeInput={(e) => {
+                const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || "";
+                if (
+                  inputType.startsWith("insertFromPaste") ||
+                  inputType.startsWith("insertFromDrop") ||
+                  inputType.startsWith("insertFromYank")
+                ) {
+                  e.preventDefault();
+                  notifyPasteBlocked();
+                }
+              }}
+              onPaste={(e) => {
+                e.preventDefault();
+                notifyPasteBlocked();
+              }}
+              onCopy={(e) => e.preventDefault()}
+              onCut={(e) => e.preventDefault()}
+              onDrop={(e) => e.preventDefault()}
+              onContextMenu={(e) => e.preventDefault()}
               onSelect={(e) => syncCaretFromInput(e.currentTarget)}
               onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
               onClick={(e) => syncCaretFromInput(e.currentTarget)}
               onKeyDown={(e) => {
+                const keyLower = e.key.toLowerCase();
+                if ((e.ctrlKey || e.metaKey) && (keyLower === "v" || keyLower === "c" || keyLower === "x")) {
+                  e.preventDefault();
+                  if (keyLower === "v") notifyPasteBlocked();
+                  return;
+                }
+                if (e.shiftKey && e.key === "Insert") {
+                  e.preventDefault();
+                  notifyPasteBlocked();
+                  return;
+                }
                 if (e.key === "Enter") {
                   e.preventDefault();
                   submitCurrentWord();
@@ -1133,8 +1206,13 @@ export function Arena({
               data-bwignore="true"
               data-form-type="other"
               aria-label={inputPlaceholder}
-              style={{ WebkitTextFillColor: "transparent" }}
-              className="absolute inset-0 h-full w-full bg-transparent text-transparent caret-transparent text-base focus:outline-none cursor-text"
+              style={{
+                WebkitTextFillColor: "transparent",
+                WebkitUserSelect: "none",
+                userSelect: "none",
+                WebkitTouchCallout: "none",
+              }}
+              className="absolute inset-0 h-full w-full bg-transparent text-transparent caret-transparent text-base focus:outline-none cursor-text select-none"
             />
           </div>
 
