@@ -311,6 +311,9 @@ export function useGameSocket() {
   );
 
   const leaveRoom = useCallback(() => {
+    if (socketRef.current && roomState?.roomCode) {
+      socketRef.current.emit("match:quit", { roomCode: roomState.roomCode });
+    }
     clearSession();
     currentPlayerIdRef.current = null;
     setRoomState(null);
@@ -320,7 +323,29 @@ export function useGameSocket() {
     setErrorMessage(null);
     setRejectedEvent(null);
     setLastAcceptedWord(null);
-  }, [clearOpponentTyping]);
+  }, [clearOpponentTyping, roomState]);
+
+  const offerDraw = useCallback(() => {
+    if (!socketRef.current || !roomState) return;
+    setErrorMessage(null);
+    socketRef.current.emit("draw:offer", { roomCode: roomState.roomCode });
+  }, [roomState]);
+
+  const respondDraw = useCallback(
+    (accept: boolean) => {
+      if (!socketRef.current || !roomState) return;
+      setErrorMessage(null);
+      socketRef.current.emit("draw:respond", {
+        roomCode: roomState.roomCode,
+        accept,
+      });
+    },
+    [roomState]
+  );
+
+  const quitMatch = useCallback(() => {
+    leaveRoom();
+  }, [leaveRoom]);
 
   const clearRejectedReason = useCallback(() => {
     setRejectedEvent(null);
@@ -344,6 +369,9 @@ export function useGameSocket() {
     emitTyping,
     sendQuickChat,
     requestRematch,
+    offerDraw,
+    respondDraw,
+    quitMatch,
     leaveRoom,
     clearRejectedReason,
   };

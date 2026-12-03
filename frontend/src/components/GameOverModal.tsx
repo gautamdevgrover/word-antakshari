@@ -23,14 +23,20 @@ export function GameOverModal({
   const oppScore = opponent?.score || 0;
 
   let winnerPlayer: Player | null = null;
-  if (myScore > oppScore) {
+  if (roomState.endReason === "draw_agreed") {
+    winnerPlayer = null;
+  } else if (roomState.winnerId) {
+    winnerPlayer = roomState.players.find((p) => p.id === roomState.winnerId) || null;
+  } else if (myScore > oppScore) {
     winnerPlayer = currentPlayer;
   } else if (oppScore > myScore) {
     winnerPlayer = opponent || null;
   }
 
-  const isWinner = winnerPlayer?.id === currentPlayer.id;
-  const isTie = winnerPlayer === null;
+  const isAgreedDraw = roomState.endReason === "draw_agreed";
+  const isForfeit = roomState.endReason === "forfeit";
+  const isWinner = !isAgreedDraw && winnerPlayer?.id === currentPlayer.id;
+  const isTie = isAgreedDraw || winnerPlayer === null;
   const scoreDiff = Math.abs(myScore - oppScore);
   const minutes = Math.round((roomState.matchDurationSeconds || 300) / 60);
 
@@ -69,14 +75,24 @@ export function GameOverModal({
       <div className="relative z-10 w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl max-h-[92dvh] overflow-y-auto">
         <div className="text-5xl">{isTie ? "🤝" : isWinner ? "🏆" : "😔"}</div>
         <h2 className="mt-2.5 text-2xl font-black">
-          {isTie
+          {isAgreedDraw
+            ? "Draw Agreed!"
+            : isTie
             ? "It's a Tie!"
+            : isForfeit && isWinner
+            ? "You Won by Forfeit!"
             : isWinner
             ? "You Won!"
             : `${winnerPlayer?.name || "Opponent"} Won!`}
         </h2>
         <p className="mt-1 text-xs font-semibold text-amber-400">
-          {isTie
+          {isAgreedDraw
+            ? `Match ended in a mutual draw (${myScore}–${oppScore} pts)`
+            : isForfeit && isWinner
+            ? `${opponent?.name || "Opponent"} exited the match early`
+            : isForfeit
+            ? "Match ended by forfeit"
+            : isTie
             ? `${minutes}-minute match tied at ${myScore} points each`
             : isWinner
             ? `Won the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}!`

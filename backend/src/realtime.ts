@@ -11,6 +11,9 @@ import {
   startMatch,
   submitWord,
   restartMatch,
+  offerDraw,
+  respondDraw,
+  quitMatch,
   handleDisconnect,
 } from "./lib/gameEngine.js";
 import type { RoomState } from "./lib/types.js";
@@ -189,6 +192,49 @@ export function attachRealtime(server: HttpServer) {
         io.to(room.roomCode).emit("room:updated", room);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to restart match";
+        socket.emit("game:error", { message });
+      }
+    });
+
+    socket.on("draw:offer", async ({ roomCode }: { roomCode: string }) => {
+      try {
+        const room = await offerDraw(roomCode, socket.id);
+        io.to(room.roomCode).emit("room:updated", room);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Failed to offer draw";
+        socket.emit("game:error", { message });
+      }
+    });
+
+    socket.on(
+      "draw:respond",
+      async ({ roomCode, accept }: { roomCode: string; accept: boolean }) => {
+        try {
+          const room = await respondDraw(roomCode, socket.id, Boolean(accept));
+          io.to(room.roomCode).emit("room:updated", room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to respond to draw offer";
+          socket.emit("game:error", { message });
+        }
+      }
+    );
+
+    socket.on("match:quit", async ({ roomCode }: { roomCode: string }) => {
+      try {
+        const room = await quitMatch(roomCode, socket.id);
+        if (room) {
+          const quitter = room.players.find((p) => p.socketId === socket.id);
+          if (quitter) {
+            socket.to(room.roomCode).emit("player:typing", {
+              playerId: quitter.id,
+              isTyping: false,
+            });
+          }
+          io.to(room.roomCode).emit("room:updated", room);
+          socket.leave(room.roomCode);
+        }
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Failed to exit match";
         socket.emit("game:error", { message });
       }
     });

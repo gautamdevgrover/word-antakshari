@@ -10,7 +10,11 @@ export async function persistMatchResult(room: RoomState): Promise<string | null
     if (!p1 || !p2) return null;
 
     let winnerName = "Tie";
-    if (p1.score > p2.score) {
+    if (room.endReason === "draw_agreed") {
+      winnerName = "Tie";
+    } else if (room.winnerId) {
+      winnerName = room.players.find((p) => p.id === room.winnerId)?.name || "Tie";
+    } else if (p1.score > p2.score) {
       winnerName = p1.name;
     } else if (p2.score > p1.score) {
       winnerName = p2.name;

@@ -176,6 +176,59 @@ async function runGameplayTest() {
   assert.equal(rejoinedRoom.wordChain.length, 3);
   console.log("PASS: Auto-rejoin restored live match state cleanly.");
 
+  // Step 13: Offer Draw -> Decline -> Offer Draw -> Accept Draw
+  const drawOfferPromise = new Promise<any>((resolve) => {
+    socket2.once("room:updated", resolve);
+  });
+  socket1Rejoined.emit("draw:offer", { roomCode: createdRoom.roomCode });
+  const roomWithOffer = await drawOfferPromise;
+  assert.equal(roomWithOffer.drawOfferBy, player1.id);
+
+  const drawDeclinePromise = new Promise<any>((resolve) => {
+    socket1Rejoined.once("room:updated", resolve);
+  });
+  socket2.emit("draw:respond", { roomCode: createdRoom.roomCode, accept: false });
+  const roomAfterDecline = await drawDeclinePromise;
+  assert.equal(roomAfterDecline.drawOfferBy, null);
+  assert.equal(roomAfterDecline.status, "active");
+  assert.equal(roomAfterDecline.lastEvent?.type, "draw_declined");
+  console.log("PASS: Draw offer and decline handled cleanly.");
+
+  const secondOfferPromise = new Promise<any>((resolve) => {
+    socket2.once("room:updated", resolve);
+  });
+  socket1Rejoined.emit("draw:offer", { roomCode: createdRoom.roomCode });
+  await secondOfferPromise;
+
+  const drawAcceptPromise = new Promise<any>((resolve) => {
+    socket1Rejoined.once("room:updated", resolve);
+  });
+  socket2.emit("draw:respond", { roomCode: createdRoom.roomCode, accept: true });
+  const drawnRoom = await drawAcceptPromise;
+  assert.equal(drawnRoom.status, "game_over");
+  assert.equal(drawnRoom.endReason, "draw_agreed");
+  assert.equal(drawnRoom.winnerId, null);
+  console.log("PASS: Accepted draw ended match cleanly as agreed draw.");
+
+  // Step 14: Rematch -> P1 quits match -> P2 wins by forfeit
+  const rematchPromise = new Promise<any>((resolve) => {
+    socket2.once("room:updated", resolve);
+  });
+  socket2.emit("game:rematch", { roomCode: createdRoom.roomCode });
+  const rematchedRoom = await rematchPromise;
+  assert.equal(rematchedRoom.status, "active");
+  assert.equal(rematchedRoom.endReason, null);
+
+  const forfeitPromise = new Promise<any>((resolve) => {
+    socket2.once("room:updated", resolve);
+  });
+  socket1Rejoined.emit("match:quit", { roomCode: createdRoom.roomCode });
+  const forfeitedRoom = await forfeitPromise;
+  assert.equal(forfeitedRoom.status, "game_over");
+  assert.equal(forfeitedRoom.endReason, "forfeit");
+  assert.equal(forfeitedRoom.winnerId, player2.id);
+  console.log("PASS: Quit match awarded forfeit win to opponent cleanly.");
+
   // Disconnect cleanly
   socket1Rejoined.disconnect();
   socket2.disconnect();

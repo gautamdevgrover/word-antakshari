@@ -65,6 +65,9 @@ interface ArenaProps {
   onSubmitWord: (word: string) => void;
   onTypingChange: (isTyping: boolean) => void;
   onSendQuickChat: (text: string) => void;
+  onOfferDraw: () => void;
+  onRespondDraw: (accept: boolean) => void;
+  onQuitMatch: () => void;
   onClearRejectedReason: () => void;
 }
 
@@ -87,6 +90,9 @@ export function Arena({
   onSubmitWord,
   onTypingChange,
   onSendQuickChat,
+  onOfferDraw,
+  onRespondDraw,
+  onQuitMatch,
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
@@ -101,6 +107,8 @@ export function Arena({
   const [peekWord, setPeekWord] = useState<string | null>(null);
   const [peekLoading, setPeekLoading] = useState(false);
   const [peekData, setPeekData] = useState<WordMeaningResult | null>(null);
+  const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -197,11 +205,15 @@ export function Arena({
       setEventBanner(null);
       setMyReaction(null);
       setOppReaction(null);
+      setShowMatchMenu(false);
+      setConfirmQuitOpen(false);
       lastTickTurnSecRef.current = null;
       lastTickMatchSecRef.current = null;
     }
     if (roomState.status !== "active") {
       stopTypingSignal();
+      setShowMatchMenu(false);
+      setConfirmQuitOpen(false);
     }
     prevStatusRef.current = roomState.status;
   }, [roomState.status, stopTypingSignal]);
@@ -257,15 +269,17 @@ export function Arena({
     }
   }, [latestChatMessage, currentPlayer.id]);
 
-  // Sound + banner on server turn timeout event
+  // Sound + banner on server turn timeout or draw declined event
   useEffect(() => {
     const ev = roomState.lastEvent;
     if (!ev || ev.timestamp === lastEventTsRef.current) return;
     lastEventTsRef.current = ev.timestamp;
 
-    if (ev.type === "turn_timeout") {
-      playTurnTimeout();
-      stopTypingSignal();
+    if (ev.type === "turn_timeout" || ev.type === "draw_declined") {
+      if (ev.type === "turn_timeout") {
+        playTurnTimeout();
+        stopTypingSignal();
+      }
       setEventBanner(ev.message);
       const timer = setTimeout(() => setEventBanner(null), 3500);
       return () => clearTimeout(timer);
@@ -405,13 +419,15 @@ export function Arena({
     setPeekLoading(true);
     try {
       const res = await fetch(`/api/word/${encodeURIComponent(word)}`, {
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(7000),
       });
       if (!res.ok) {
         setPeekData({ found: false, word });
       } else {
         const data = (await res.json()) as WordMeaningResult;
-        meaningCacheRef.current.set(word, data);
+        if (data.found) {
+          meaningCacheRef.current.set(word, data);
+        }
         setPeekData(data);
       }
     } catch {
@@ -446,6 +462,13 @@ export function Arena({
 
   const showOpponentTyping =
     roomState.status === "active" && !isMyTurn && isOpponentTyping;
+
+  const drawOfferedByMe =
+    roomState.status === "active" && roomState.drawOfferBy === currentPlayer.id;
+  const drawOfferedByOpponent =
+    roomState.status === "active" &&
+    Boolean(roomState.drawOfferBy) &&
+    roomState.drawOfferBy !== currentPlayer.id;
 
   return (
     <div
@@ -518,15 +541,64 @@ export function Arena({
             <span>{formatClock(matchTimeLeft)}</span>
           </div>
 
-          {/* Right: Sound Mute Toggle */}
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-sm text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
-          >
-            {muted ? "🔇" : "🔊"}
-          </button>
+          {/* Right: Sound Mute Toggle + Match Options Menu (Draw / Exit) */}
+          <div className="relative flex items-center gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={toggleMute}
+              aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-sm text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+            >
+              {muted ? "🔇" : "🔊"}
+            </button>
+
+            {roomState.status === "active" && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => setShowMatchMenu((v) => !v)}
+                aria-label="Match options"
+                className="relative flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-base font-black text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+              >
+                ⋯
+                {drawOfferedByMe && (
+                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-black" />
+                )}
+              </button>
+            )}
+
+            {showMatchMenu && roomState.status === "active" && (
+              <div
+                onPointerDown={(e) => e.preventDefault()}
+                className="absolute right-0 top-full mt-2 z-50 w-44 rounded-2xl border border-white/15 bg-neutral-900 p-1.5 shadow-2xl animate-pop-in"
+              >
+                <button
+                  type="button"
+                  disabled={drawOfferedByMe || drawOfferedByOpponent}
+                  onClick={() => {
+                    onOfferDraw();
+                    setShowMatchMenu(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-amber-300 transition hover:bg-white/10 disabled:opacity-45"
+                >
+                  <span>🤝</span>
+                  <span>{drawOfferedByMe ? "Draw Offered..." : "Offer Draw"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMatchMenu(false);
+                    setConfirmQuitOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-rose-400 transition hover:bg-rose-500/15"
+                >
+                  <span>🚪</span>
+                  <span>Exit Match</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Row 2: Player Profiles (Left = Opponent, Right = You) + Active Turn Clarity */}
@@ -673,7 +745,39 @@ export function Arena({
 
         {eventBanner && (
           <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3.5 py-1.5 text-center text-xs font-bold text-black shadow-md">
-            ⏱ {eventBanner}
+            {eventBanner}
+          </div>
+        )}
+
+        {drawOfferedByOpponent && (
+          <div className="sticky top-2 z-20 mx-auto max-w-xs rounded-2xl border border-amber-400/50 bg-neutral-900/95 p-3 text-center text-white shadow-xl backdrop-blur-xs animate-pop-in">
+            <p className="text-xs font-bold text-amber-300">
+              🤝 {opponent?.name || "Opponent"} offered a Draw
+            </p>
+            <div className="mt-2.5 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => onRespondDraw(true)}
+                className="flex-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-black text-black transition active:scale-95 hover:bg-emerald-400"
+              >
+                Accept Draw
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => onRespondDraw(false)}
+                className="flex-1 rounded-xl border border-white/15 bg-neutral-800 px-3 py-1.5 text-xs font-bold text-neutral-200 transition active:scale-95 hover:bg-neutral-700"
+              >
+                Decline
+              </button>
+            </div>
+          </div>
+        )}
+
+        {drawOfferedByMe && (
+          <div className="sticky top-2 z-10 mx-auto max-w-xs rounded-full border border-amber-400/40 bg-neutral-900/90 px-3.5 py-1 text-center text-[11px] font-bold text-amber-300 shadow-md">
+            🤝 Draw offered — waiting for {opponent?.name || "Opponent"}...
           </div>
         )}
 
@@ -979,6 +1083,49 @@ export function Arena({
                   Definition not available in the quick dictionary, though this word is valid in the game!
                 </p>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 5. CONFIRM EXIT / QUIT MATCH MODAL */}
+      {confirmQuitOpen && (
+        <div
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => setConfirmQuitOpen(false)}
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-2xl border border-white/15 bg-neutral-900 p-4 text-center text-white shadow-2xl animate-pop-in"
+          >
+            <div className="text-3xl">🚪</div>
+            <h3 className="mt-1.5 text-base font-black text-white">Exit Match?</h3>
+            <p className="mt-1 text-xs text-neutral-400">
+              Leaving now counts as a forfeit and awards the win to{" "}
+              <span className="font-semibold text-emerald-400">
+                {opponent?.name || "your opponent"}
+              </span>
+              .
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => setConfirmQuitOpen(false)}
+                className="flex-1 rounded-xl border border-white/15 bg-neutral-800 py-2.5 text-xs font-bold text-neutral-200 transition active:scale-95 hover:bg-neutral-700"
+              >
+                Keep Playing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmQuitOpen(false);
+                  onQuitMatch();
+                }}
+                className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white transition active:scale-95 hover:bg-rose-500"
+              >
+                Exit Match
+              </button>
             </div>
           </div>
         </div>

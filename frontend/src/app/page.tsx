@@ -24,6 +24,9 @@ export default function Home() {
     emitTyping,
     sendQuickChat,
     requestRematch,
+    offerDraw,
+    respondDraw,
+    quitMatch,
     leaveRoom,
     clearRejectedReason,
   } = useGameSocket();
@@ -58,6 +61,9 @@ export default function Home() {
         onSubmitWord={submitWord}
         onTypingChange={emitTyping}
         onSendQuickChat={sendQuickChat}
+        onOfferDraw={offerDraw}
+        onRespondDraw={respondDraw}
+        onQuitMatch={quitMatch}
         onClearRejectedReason={clearRejectedReason}
       />
 

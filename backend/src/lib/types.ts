@@ -27,8 +27,10 @@ export interface RoundResult {
   wordCount?: number;
 }
 
+export type MatchEndReason = "timeout" | "draw_agreed" | "forfeit";
+
 export interface LastEvent {
-  type: "turn_timeout" | "match_end";
+  type: "turn_timeout" | "match_end" | "draw_declined";
   message: string;
   timestamp: number;
 }
@@ -52,4 +54,7 @@ export interface RoomState {
   roundHistory: RoundResult[];
   wordChain: WordEntry[];
   lastEvent?: LastEvent | null;
+  drawOfferBy?: string | null;
+  endReason?: MatchEndReason | null;
+  winnerId?: string | null;
 }

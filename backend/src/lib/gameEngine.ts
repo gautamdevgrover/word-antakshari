@@ -10,7 +10,7 @@ import {
   getSocketAssociation,
 } from "./gameState.js";
 import { persistMatchResult } from "./matchPersistence.js";
-import type { MatchDurationSeconds, Player, RoomState } from "./types.js";
+import type { MatchDurationSeconds, MatchEndReason, Player, RoomState } from "./types.js";
 
 const CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const DEFAULT_TURN_SECONDS = 30;
@@ -220,6 +220,9 @@ function startActiveClock(
   room.roundHistory = [];
   room.wordChain = [];
   room.lastEvent = null;
+  room.drawOfferBy = null;
+  room.endReason = null;
+  room.winnerId = null;
   room.readyPlayerIds = [];
 
   const firstPlayer = room.players[0];
@@ -323,6 +326,7 @@ export async function submitWord(
   room.lastWord = acceptedWord;
   room.requiredLetter = nextLetter;
   room.lastEvent = null;
+  room.drawOfferBy = null;
   room.wordChain.push({
     word: acceptedWord,
     playerId: player.id,
@@ -436,6 +440,46 @@ export async function handleTurnTimeout(
   return room;
 }
 
+async function finalizeMatch(
+  room: RoomState,
+  opts: {
+    endReason: MatchEndReason;
+    winnerId: string | null;
+    winnerName: string;
+    reason: string;
+    eventMessage: string;
+  }
+): Promise<RoomState> {
+  clearAllRoomTimers(room.roomCode);
+
+  room.status = "game_over";
+  room.turnExpiresAt = null;
+  room.matchEndsAt = null;
+  room.currentTurnPlayerId = null;
+  room.drawOfferBy = null;
+  room.endReason = opts.endReason;
+  room.winnerId = opts.winnerId;
+  room.readyPlayerIds = [];
+  room.lastEvent = {
+    type: "match_end",
+    message: opts.eventMessage,
+    timestamp: Date.now(),
+  };
+  room.roundHistory = [
+    {
+      roundNumber: 1,
+      winnerId: opts.winnerId || "",
+      winnerName: opts.winnerName,
+      reason: opts.reason,
+      wordCount: room.wordChain.length,
+    },
+  ];
+
+  await saveRoomState(room);
+  await persistMatchResult(room);
+  return room;
+}
+
 export async function handleMatchTimeout(roomCode: string): Promise<RoomState | null> {
   const code = roomCode.trim().toUpperCase();
   clearAllRoomTimers(code);
@@ -447,7 +491,7 @@ export async function handleMatchTimeout(roomCode: string): Promise<RoomState | 
   const p2 = room.players[1];
   if (!p1 || !p2) return null;
 
-  let winnerId = "";
+  let winnerId: string | null = null;
   let winnerName = "Tie";
   if (p1.score > p2.score) {
     winnerId = p1.id;
@@ -460,33 +504,111 @@ export async function handleMatchTimeout(roomCode: string): Promise<RoomState | 
   }
 
   const minutes = Math.round(room.matchDurationSeconds / 60);
-  room.status = "game_over";
-  room.turnExpiresAt = null;
-  room.matchEndsAt = null;
-  room.currentTurnPlayerId = null;
-  room.readyPlayerIds = [];
-  room.lastEvent = {
-    type: "match_end",
-    message: `${minutes}-minute match finished!`,
-    timestamp: Date.now(),
-  };
-  room.roundHistory = [
-    {
-      roundNumber: 1,
-      winnerId,
-      winnerName,
-      reason:
-        winnerName === "Tie"
-          ? `${minutes}-minute match ended in a tie (${p1.score}–${p2.score} pts)!`
-          : `${winnerName} scored higher in the ${minutes}-minute match!`,
-      wordCount: room.wordChain.length,
-    },
-  ];
+  return finalizeMatch(room, {
+    endReason: "timeout",
+    winnerId,
+    winnerName,
+    reason:
+      winnerName === "Tie"
+        ? `${minutes}-minute match ended in a tie (${p1.score}–${p2.score} pts)!`
+        : `${winnerName} scored higher in the ${minutes}-minute match!`,
+    eventMessage: `${minutes}-minute match finished!`,
+  });
+}
 
+export async function offerDraw(roomCode: string, socketId: string): Promise<RoomState> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+  if (!room) throw new Error(`Room "${code}" not found.`);
+  if (room.status !== "active") throw new Error("Match is not currently active.");
+
+  const player = room.players.find((p) => p.socketId === socketId);
+  if (!player) throw new Error("You are not part of this room.");
+
+  if (room.drawOfferBy === player.id) {
+    throw new Error("You already offered a draw.");
+  }
+  if (room.drawOfferBy && room.drawOfferBy !== player.id) {
+    throw new Error("Opponent already offered a draw.");
+  }
+
+  room.drawOfferBy = player.id;
   await saveRoomState(room);
-  await persistMatchResult(room);
-
   return room;
+}
+
+export async function respondDraw(
+  roomCode: string,
+  socketId: string,
+  accept: boolean
+): Promise<RoomState> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+  if (!room) throw new Error(`Room "${code}" not found.`);
+  if (room.status !== "active") throw new Error("Match is not currently active.");
+
+  const player = room.players.find((p) => p.socketId === socketId);
+  if (!player) throw new Error("You are not part of this room.");
+
+  if (!room.drawOfferBy || room.drawOfferBy === player.id) {
+    throw new Error("No incoming draw offer to respond to.");
+  }
+
+  if (!accept) {
+    room.drawOfferBy = null;
+    room.lastEvent = {
+      type: "draw_declined",
+      message: `${player.name} declined the draw offer.`,
+      timestamp: Date.now(),
+    };
+    await saveRoomState(room);
+    return room;
+  }
+
+  return finalizeMatch(room, {
+    endReason: "draw_agreed",
+    winnerId: null,
+    winnerName: "Tie",
+    reason: `Match ended in an agreed draw (${room.players[0]?.score ?? 0}–${room.players[1]?.score ?? 0} pts).`,
+    eventMessage: "Match ended in an agreed draw!",
+  });
+}
+
+export async function quitMatch(roomCode: string, socketId: string): Promise<RoomState | null> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+  if (!room) return null;
+
+  const player = room.players.find((p) => p.socketId === socketId);
+  if (!player) return null;
+
+  if (room.status === "waiting") {
+    room.players = room.players.filter((p) => p.id !== player.id);
+    if (room.players.length > 0 && room.hostId === player.id) {
+      room.hostId = room.players[0]!.id;
+    }
+    await saveRoomState(room);
+    return room;
+  }
+
+  if (room.status !== "active") {
+    return room;
+  }
+
+  const opponent = room.players.find((p) => p.id !== player.id);
+  if (!opponent) {
+    clearAllRoomTimers(code);
+    return room;
+  }
+
+  opponent.roundsWon = 1;
+  return finalizeMatch(room, {
+    endReason: "forfeit",
+    winnerId: opponent.id,
+    winnerName: opponent.name,
+    reason: `${player.name} exited the match. ${opponent.name} wins by forfeit!`,
+    eventMessage: `${player.name} exited — ${opponent.name} wins!`,
+  });
 }
 
 export async function restartMatch(
