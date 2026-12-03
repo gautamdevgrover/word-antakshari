@@ -46,6 +46,45 @@ interface WordMeaningResult {
   example?: string;
 }
 
+const OPPONENT_THEMES = [
+  {
+    bubbleBg: "bg-[#059669]",
+    bubbleArrow: "border-r-[#059669]",
+    typingBg: "bg-[#059669]/90",
+    typingArrow: "border-r-[#059669]/90",
+    avatarBorder: "border-emerald-500 bg-emerald-100 text-emerald-700",
+    cardActive: "border-emerald-400 bg-emerald-500/15 shadow-[0_0_10px_rgba(16,185,129,0.28)]",
+    textAccent: "text-emerald-400",
+    popoverBorder: "border-emerald-400 bg-emerald-950/95",
+    popoverArrow: "border-b-emerald-400",
+    nameTag: "text-emerald-700",
+  },
+  {
+    bubbleBg: "bg-[#7c3aed]",
+    bubbleArrow: "border-r-[#7c3aed]",
+    typingBg: "bg-[#7c3aed]/90",
+    typingArrow: "border-r-[#7c3aed]/90",
+    avatarBorder: "border-violet-500 bg-violet-100 text-violet-700",
+    cardActive: "border-violet-400 bg-violet-500/15 shadow-[0_0_10px_rgba(139,92,246,0.28)]",
+    textAccent: "text-violet-400",
+    popoverBorder: "border-violet-400 bg-violet-950/95",
+    popoverArrow: "border-b-violet-400",
+    nameTag: "text-violet-700",
+  },
+  {
+    bubbleBg: "bg-[#d97706]",
+    bubbleArrow: "border-r-[#d97706]",
+    typingBg: "bg-[#d97706]/90",
+    typingArrow: "border-r-[#d97706]/90",
+    avatarBorder: "border-amber-500 bg-amber-100 text-amber-700",
+    cardActive: "border-amber-400 bg-amber-500/15 shadow-[0_0_10px_rgba(245,158,11,0.28)]",
+    textAccent: "text-amber-400",
+    popoverBorder: "border-amber-400 bg-amber-950/95",
+    popoverArrow: "border-b-amber-400",
+    nameTag: "text-amber-700",
+  },
+];
+
 interface ArenaProps {
   roomState: RoomState;
   currentPlayer: Player;
@@ -61,7 +100,7 @@ interface ArenaProps {
     id: number;
   } | null;
   latestChatMessage: ChatMessage | null;
-  isOpponentTyping: boolean;
+  typingPlayerIds: Record<string, boolean>;
   onSubmitWord: (word: string) => void;
   onTypingChange: (isTyping: boolean) => void;
   onSendQuickChat: (text: string) => void;
@@ -86,7 +125,7 @@ export function Arena({
   rejectedId,
   lastAcceptedWord,
   latestChatMessage,
-  isOpponentTyping,
+  typingPlayerIds,
   onSubmitWord,
   onTypingChange,
   onSendQuickChat,
@@ -102,12 +141,12 @@ export function Arena({
   const [turnTimeLeft, setTurnTimeLeft] = useState<number>(roomState.turnDurationSeconds);
   const [matchTimeLeft, setMatchTimeLeft] = useState<number>(roomState.matchDurationSeconds);
   const [eventBanner, setEventBanner] = useState<string | null>(null);
-  const [myReaction, setMyReaction] = useState<ChatMessage | null>(null);
-  const [oppReaction, setOppReaction] = useState<ChatMessage | null>(null);
+  const [reactionsByPlayer, setReactionsByPlayer] = useState<Record<string, ChatMessage>>({});
   const [peekWord, setPeekWord] = useState<string | null>(null);
   const [peekLoading, setPeekLoading] = useState(false);
   const [peekData, setPeekData] = useState<WordMeaningResult | null>(null);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
+  const [showQuickChat, setShowQuickChat] = useState(false);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
@@ -121,8 +160,7 @@ export function Arena({
   const lastRejectedIdRef = useRef<number | null>(null);
   const lastChatIdRef = useRef<string | null>(null);
   const lastChatSentAtRef = useRef<number>(0);
-  const myReactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const oppReactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingEmitAtRef = useRef<number>(0);
   const isCurrentlyTypingRef = useRef<boolean>(false);
@@ -131,7 +169,21 @@ export function Arena({
   const lastTickMatchSecRef = useRef<number | null>(null);
 
   const isMyTurn = roomState.currentTurnPlayerId === currentPlayer.id;
+  const isMultiPlayer = roomState.players.length > 2;
   const opponent = roomState.players.find((p) => p.id !== currentPlayer.id);
+  const activeTurnPlayer = roomState.players.find(
+    (p) => p.id === roomState.currentTurnPlayerId
+  );
+
+  // Assign stable opponent accent index per non-self player
+  const opponentThemeIndexMap = new Map<string, number>();
+  let oppThemeCounter = 0;
+  for (const p of roomState.players) {
+    if (p.id !== currentPlayer.id) {
+      opponentThemeIndexMap.set(p.id, oppThemeCounter % OPPONENT_THEMES.length);
+      oppThemeCounter++;
+    }
+  }
 
   // Sync mute state on mount
   useEffect(() => {
@@ -167,9 +219,10 @@ export function Arena({
 
   // Cleanup timers on unmount
   useEffect(() => {
+    const reactionTimers = reactionTimersRef.current;
     return () => {
-      if (myReactionTimerRef.current) clearTimeout(myReactionTimerRef.current);
-      if (oppReactionTimerRef.current) clearTimeout(oppReactionTimerRef.current);
+      reactionTimers.forEach((timer) => clearTimeout(timer));
+      reactionTimers.clear();
       if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
     };
   }, []);
@@ -203,9 +256,9 @@ export function Arena({
       setWordInput("");
       setCaretPos(0);
       setEventBanner(null);
-      setMyReaction(null);
-      setOppReaction(null);
+      setReactionsByPlayer({});
       setShowMatchMenu(false);
+      setShowQuickChat(false);
       setConfirmQuitOpen(false);
       lastTickTurnSecRef.current = null;
       lastTickMatchSecRef.current = null;
@@ -213,6 +266,7 @@ export function Arena({
     if (roomState.status !== "active") {
       stopTypingSignal();
       setShowMatchMenu(false);
+      setShowQuickChat(false);
       setConfirmQuitOpen(false);
     }
     prevStatusRef.current = roomState.status;
@@ -249,33 +303,38 @@ export function Arena({
     if (!latestChatMessage || latestChatMessage.id === lastChatIdRef.current) return;
     lastChatIdRef.current = latestChatMessage.id;
 
-    const isMine = latestChatMessage.playerId === currentPlayer.id;
+    const senderId = latestChatMessage.playerId;
+    const isMine = senderId === currentPlayer.id;
     playChatPop(isMine);
 
-    if (isMine) {
-      if (myReactionTimerRef.current) clearTimeout(myReactionTimerRef.current);
-      setMyReaction(latestChatMessage);
-      myReactionTimerRef.current = setTimeout(() => {
-        setMyReaction(null);
-        myReactionTimerRef.current = null;
-      }, 3000);
-    } else {
-      if (oppReactionTimerRef.current) clearTimeout(oppReactionTimerRef.current);
-      setOppReaction(latestChatMessage);
-      oppReactionTimerRef.current = setTimeout(() => {
-        setOppReaction(null);
-        oppReactionTimerRef.current = null;
-      }, 3000);
-    }
+    const existing = reactionTimersRef.current.get(senderId);
+    if (existing) clearTimeout(existing);
+
+    setReactionsByPlayer((prev) => ({ ...prev, [senderId]: latestChatMessage }));
+
+    const timer = setTimeout(() => {
+      reactionTimersRef.current.delete(senderId);
+      setReactionsByPlayer((prev) => {
+        if (!prev[senderId] || prev[senderId].id !== latestChatMessage.id) return prev;
+        const next = { ...prev };
+        delete next[senderId];
+        return next;
+      });
+    }, 3000);
+    reactionTimersRef.current.set(senderId, timer);
   }, [latestChatMessage, currentPlayer.id]);
 
-  // Sound + banner on server turn timeout or draw declined event
+  // Sound + banner on server turn timeout, draw declined, or player exit event
   useEffect(() => {
     const ev = roomState.lastEvent;
     if (!ev || ev.timestamp === lastEventTsRef.current) return;
     lastEventTsRef.current = ev.timestamp;
 
-    if (ev.type === "turn_timeout" || ev.type === "draw_declined") {
+    if (
+      ev.type === "turn_timeout" ||
+      ev.type === "draw_declined" ||
+      ev.type === "player_left"
+    ) {
       if (ev.type === "turn_timeout") {
         playTurnTimeout();
         stopTypingSignal();
@@ -286,10 +345,12 @@ export function Arena({
     }
   }, [roomState.lastEvent, stopTypingSignal]);
 
+  const anyOpponentTyping = Object.keys(typingPlayerIds).some((id) => typingPlayerIds[id]);
+
   // Scroll word chain smoothly when words arrive or opponent starts typing
   useEffect(() => {
     scrollChatToBottom(true);
-  }, [roomState.wordChain.length, isOpponentTyping, scrollChatToBottom]);
+  }, [roomState.wordChain.length, anyOpponentTyping, scrollChatToBottom]);
 
   // Keep visible text scrolled so caret remains visible on long words
   useEffect(() => {
@@ -454,21 +515,40 @@ export function Arena({
   const inputPlaceholder =
     roomState.status !== "active"
       ? "Match finished!"
+      : currentPlayer.forfeited
+      ? "You exited this match"
       : isMyTurn
       ? requiredLetter
         ? `Your turn! Start with ${requiredLetter}`
         : "Your turn! Type any word..."
-      : `Waiting for ${opponent?.name || "Opponent"}...`;
+      : `Waiting for ${activeTurnPlayer?.name || opponent?.name || "Opponent"}...`;
 
-  const showOpponentTyping =
-    roomState.status === "active" && !isMyTurn && isOpponentTyping;
+  const typingPlayer =
+    activeTurnPlayer && activeTurnPlayer.id !== currentPlayer.id && typingPlayerIds[activeTurnPlayer.id]
+      ? activeTurnPlayer
+      : roomState.players.find((p) => p.id !== currentPlayer.id && typingPlayerIds[p.id]);
 
-  const drawOfferedByMe =
-    roomState.status === "active" && roomState.drawOfferBy === currentPlayer.id;
-  const drawOfferedByOpponent =
-    roomState.status === "active" &&
-    Boolean(roomState.drawOfferBy) &&
-    roomState.drawOfferBy !== currentPlayer.id;
+  const activeOfferer = roomState.drawOfferBy
+    ? roomState.players.find((p) => p.id === roomState.drawOfferBy)
+    : null;
+  const activeNonForfeited = roomState.players.filter((p) => !p.forfeited);
+  const drawAcceptedSet = new Set(roomState.drawAcceptedBy || (roomState.drawOfferBy ? [roomState.drawOfferBy] : []));
+  const hasDrawOffer = roomState.status === "active" && Boolean(roomState.drawOfferBy);
+  const iAcceptedDraw = hasDrawOffer && drawAcceptedSet.has(currentPlayer.id);
+  const drawOfferedByMe = hasDrawOffer && roomState.drawOfferBy === currentPlayer.id;
+  const drawNeedsMyResponse = hasDrawOffer && !iAcceptedDraw && !currentPlayer.forfeited;
+  const drawWaitingForOthers = hasDrawOffer && iAcceptedDraw;
+
+  // In 2P keep Opponent Left / You Right; in 3P/4P show exact turn rotation order left-to-right
+  const orderedHeaderPlayers =
+    !isMultiPlayer && opponent ? [opponent, currentPlayer] : roomState.players;
+
+  const headerGridCols =
+    orderedHeaderPlayers.length >= 4
+      ? "grid-cols-4"
+      : orderedHeaderPlayers.length === 3
+      ? "grid-cols-3"
+      : "grid-cols-2";
 
   return (
     <div
@@ -476,14 +556,14 @@ export function Arena({
       className="fixed inset-x-0 top-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
       style={{ height: viewportHeight ? `${viewportHeight}px` : "100dvh" }}
     >
-      {/* 1. TOP HEADER + 2-PLAYER PROFILE BAR (with 3-second reaction popovers below profiles) */}
+      {/* 1. COMPACT TOP HEADER + SINGLE-ROW PLAYER BAR (2P / 3P / 4P) */}
       <div className="relative z-30 shrink-0 bg-black text-white shadow-md">
-        {/* Row 1: Turn Ring | Match Clock | Mute & Word Count */}
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10">
-          {/* Left: Circular 30s Turn Timer */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex h-9 w-9 items-center justify-center">
-              <svg className="h-9 w-9 -rotate-90 transform" viewBox="0 0 36 36">
+        {/* Row 1: Compact Turn Ring | Match Clock | Mute & Menu */}
+        <div className="flex items-center justify-between px-2.5 py-1 border-b border-white/10">
+          {/* Left: Compact 30s Turn Timer */}
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex h-7 w-7 items-center justify-center">
+              <svg className="h-7 w-7 -rotate-90 transform" viewBox="0 0 36 36">
                 <path
                   className="text-neutral-800"
                   strokeWidth="3.5"
@@ -510,7 +590,7 @@ export function Arena({
                 />
               </svg>
               <span
-                className={`absolute font-mono text-[11px] font-black ${
+                className={`absolute font-mono text-[10px] font-black ${
                   turnTimeLeft <= 5
                     ? "text-rose-400"
                     : turnTimeLeft <= 10
@@ -529,7 +609,7 @@ export function Arena({
 
           {/* Center: Match Clock */}
           <div
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-sm font-black ${
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-black ${
               matchTimeLeft <= 10
                 ? "border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse"
                 : matchTimeLeft <= 30
@@ -537,33 +617,33 @@ export function Arena({
                 : "border-white/15 bg-neutral-900 text-amber-300"
             }`}
           >
-            <span className="text-xs">⏱</span>
+            <span className="text-[11px]">⏱</span>
             <span>{formatClock(matchTimeLeft)}</span>
           </div>
 
-          {/* Right: Sound Mute Toggle + Match Options Menu (Draw / Exit) */}
+          {/* Right: Mute + Match Options (Draw / Exit) */}
           <div className="relative flex items-center gap-1.5">
             <button
               type="button"
               onPointerDown={(e) => e.preventDefault()}
               onClick={toggleMute}
               aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-sm text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-xs text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
             >
               {muted ? "🔇" : "🔊"}
             </button>
 
-            {roomState.status === "active" && (
+            {roomState.status === "active" && !currentPlayer.forfeited && (
               <button
                 type="button"
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => setShowMatchMenu((v) => !v)}
                 aria-label="Match options"
-                className="relative flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-base font-black text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+                className="relative flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-sm font-black text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
               >
                 ⋯
-                {drawOfferedByMe && (
-                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-black" />
+                {hasDrawOffer && (
+                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-black" />
                 )}
               </button>
             )}
@@ -571,19 +651,25 @@ export function Arena({
             {showMatchMenu && roomState.status === "active" && (
               <div
                 onPointerDown={(e) => e.preventDefault()}
-                className="absolute right-0 top-full mt-2 z-50 w-44 rounded-2xl border border-white/15 bg-neutral-900 p-1.5 shadow-2xl animate-pop-in"
+                className="absolute right-0 top-full mt-1.5 z-50 w-44 rounded-2xl border border-white/15 bg-neutral-900 p-1.5 shadow-2xl animate-pop-in"
               >
                 <button
                   type="button"
-                  disabled={drawOfferedByMe || drawOfferedByOpponent}
+                  disabled={hasDrawOffer}
                   onClick={() => {
                     onOfferDraw();
                     setShowMatchMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-amber-300 transition hover:bg-white/10 disabled:opacity-45"
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-amber-300 transition hover:bg-white/10 disabled:opacity-45"
                 >
                   <span>🤝</span>
-                  <span>{drawOfferedByMe ? "Draw Offered..." : "Offer Draw"}</span>
+                  <span>
+                    {drawOfferedByMe
+                      ? "Draw Offered..."
+                      : hasDrawOffer
+                      ? "Draw Pending"
+                      : "Offer Draw"}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -591,7 +677,7 @@ export function Arena({
                     setShowMatchMenu(false);
                     setConfirmQuitOpen(true);
                   }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-rose-400 transition hover:bg-rose-500/15"
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-rose-400 transition hover:bg-rose-500/15"
                 >
                   <span>🚪</span>
                   <span>Exit Match</span>
@@ -601,124 +687,110 @@ export function Arena({
           </div>
         </div>
 
-        {/* Row 2: Player Profiles (Left = Opponent, Right = You) + Active Turn Clarity */}
-        <div className="relative grid grid-cols-2 gap-2 bg-neutral-950 px-2.5 py-2 border-b border-white/10">
-          {/* LEFT PROFILE: Opponent */}
-          <div
-            className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 min-w-0 transition-all ${
-              !isMyTurn && roomState.status === "active"
-                ? "border-emerald-400 bg-emerald-500/15 shadow-[0_0_12px_rgba(16,185,129,0.25)]"
-                : "border-white/10 bg-neutral-900/70 opacity-65"
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald-400 bg-emerald-950 text-emerald-300">
-                <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-white leading-tight">
-                  {opponent?.name || "Opponent"}
-                </p>
-                {opponent && !opponent.connected ? (
-                  <p className="text-[10px] font-bold text-amber-400 animate-pulse leading-tight">
-                    Offline • reconnecting
-                  </p>
-                ) : roomState.status === "active" && !isMyTurn ? (
-                  showOpponentTyping ? (
-                    <p className="text-[10px] font-bold text-emerald-300 animate-pulse leading-tight">
+        {/* Row 2: Single-Row Compact Player Strip (2P, 3P, or 4P) with 3s Reaction Popovers */}
+        <div
+          className={`relative grid ${headerGridCols} gap-1.5 bg-neutral-950 px-2 py-1 border-b border-white/10`}
+        >
+          {orderedHeaderPlayers.map((p, idx) => {
+            const pIsMe = p.id === currentPlayer.id;
+            const pHasTurn = roomState.status === "active" && roomState.currentTurnPlayerId === p.id;
+            const pIsTyping = !pIsMe && roomState.status === "active" && Boolean(typingPlayerIds[p.id]);
+            const themeIdx = opponentThemeIndexMap.get(p.id) ?? 0;
+            const theme = OPPONENT_THEMES[themeIdx]!;
+            const reaction = reactionsByPlayer[p.id];
+
+            const activeCardClass = pIsMe
+              ? "border-sky-400 bg-sky-500/20 shadow-[0_0_10px_rgba(56,189,248,0.28)]"
+              : theme.cardActive;
+            const scoreColorClass = pIsMe ? "text-sky-400" : theme.textAccent;
+
+            const popoverAlignClass =
+              idx === 0
+                ? "left-0"
+                : idx === orderedHeaderPlayers.length - 1
+                ? "right-0"
+                : "left-1/2 -translate-x-1/2";
+            const popoverArrowClass =
+              idx === 0
+                ? "left-3"
+                : idx === orderedHeaderPlayers.length - 1
+                ? "right-3"
+                : "left-1/2 -translate-x-1/2";
+
+            return (
+              <div
+                key={p.id}
+                className={`relative flex flex-col justify-center rounded-lg border px-2 py-1 min-w-0 transition-all ${
+                  p.forfeited
+                    ? "border-white/5 bg-neutral-900/40 opacity-45"
+                    : pHasTurn
+                    ? activeCardClass
+                    : "border-white/10 bg-neutral-900/70 opacity-75"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 min-w-0">
+                  <span className="truncate text-[11px] font-bold text-white leading-tight">
+                    {pIsMe ? (isMultiPlayer ? "You" : `${p.name} (You)`) : p.name}
+                  </span>
+                  <span className={`shrink-0 font-mono text-xs font-black leading-tight ${scoreColorClass}`}>
+                    {p.score}
+                  </span>
+                </div>
+
+                <div className="mt-0.5 flex items-center justify-between gap-1 leading-none">
+                  {p.forfeited ? (
+                    <span className="text-[9px] font-bold text-neutral-500">Left</span>
+                  ) : !p.connected ? (
+                    <span className="text-[9px] font-bold text-amber-400 animate-pulse">
+                      Offline
+                    </span>
+                  ) : pIsTyping ? (
+                    <span className={`text-[9px] font-bold ${scoreColorClass} animate-pulse`}>
                       typing...
-                    </p>
+                    </span>
+                  ) : pHasTurn ? (
+                    <span
+                      className={`text-[9px] font-extrabold ${
+                        pIsMe ? "text-sky-300 animate-pulse" : scoreColorClass
+                      }`}
+                    >
+                      {pIsMe ? "● YOUR TURN" : "● TURN"}
+                    </span>
                   ) : (
-                    <p className="text-[10px] font-extrabold text-emerald-400 leading-tight">
-                      ● TURN
-                    </p>
-                  )
-                ) : (
-                  <p className="text-[10px] font-medium text-neutral-500 leading-tight">
-                    Waiting
-                  </p>
+                    <span className="text-[9px] font-medium text-neutral-500">Wait</span>
+                  )}
+                </div>
+
+                {reaction && (
+                  <div
+                    key={`react-${p.id}-${reaction.id}`}
+                    className={`pointer-events-none absolute top-full mt-1.5 z-40 w-max max-w-[170px] animate-pop-in ${popoverAlignClass}`}
+                  >
+                    <div
+                      className={`relative inline-flex items-center rounded-xl border px-2.5 py-1 text-[11px] font-bold text-white shadow-xl ${
+                        pIsMe
+                          ? "border-sky-400 bg-sky-950/95"
+                          : theme.popoverBorder
+                      }`}
+                    >
+                      <span
+                        className={`absolute -top-1.5 h-0 w-0 border-x-[5px] border-x-transparent border-b-[5px] ${popoverArrowClass} ${
+                          pIsMe ? "border-b-sky-400" : theme.popoverArrow
+                        }`}
+                      />
+                      <span className={isPureEmoji(reaction.text) ? "text-lg leading-none" : ""}>
+                        {reaction.text}
+                      </span>
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-            <div className="shrink-0 text-right">
-              <span className="font-mono text-sm font-black text-emerald-400">
-                {opponent?.score || 0}
-              </span>
-              <span className="ml-0.5 text-[9px] text-neutral-400">pts</span>
-            </div>
-          </div>
-
-          {/* RIGHT PROFILE: You */}
-          <div
-            className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 min-w-0 transition-all ${
-              isMyTurn && roomState.status === "active"
-                ? "border-sky-400 bg-sky-500/20 shadow-[0_0_12px_rgba(56,189,248,0.3)]"
-                : "border-white/10 bg-neutral-900/70 opacity-65"
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-400 bg-sky-950 text-sky-300">
-                <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-white leading-tight">
-                  {currentPlayer.name} (You)
-                </p>
-                {roomState.status === "active" && isMyTurn ? (
-                  <p className="text-[10px] font-extrabold text-sky-300 animate-pulse leading-tight">
-                    ● YOUR TURN
-                  </p>
-                ) : (
-                  <p className="text-[10px] font-medium text-neutral-500 leading-tight">
-                    Waiting
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="shrink-0 text-right">
-              <span className="font-mono text-sm font-black text-sky-400">
-                {currentPlayer.score}
-              </span>
-              <span className="ml-0.5 text-[9px] text-neutral-400">pts</span>
-            </div>
-          </div>
-
-          {/* 3-Second Floating Quick Chat / Emoji Popovers Below Sender's Profile */}
-          {oppReaction && (
-            <div
-              key={`opp-react-${oppReaction.id}`}
-              className="pointer-events-none absolute left-3 top-full mt-2 z-40 max-w-[70%] animate-pop-in"
-            >
-              <div className="relative inline-flex items-center gap-1.5 rounded-2xl border border-emerald-400 bg-emerald-950/95 px-3 py-1.5 text-xs font-bold text-white shadow-xl">
-                <span className="absolute -top-1.5 left-4 h-0 w-0 border-x-[6px] border-x-transparent border-b-[6px] border-b-emerald-400" />
-                <span className={isPureEmoji(oppReaction.text) ? "text-xl leading-none" : ""}>
-                  {oppReaction.text}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {myReaction && (
-            <div
-              key={`my-react-${myReaction.id}`}
-              className="pointer-events-none absolute right-3 top-full mt-2 z-40 max-w-[70%] animate-pop-in"
-            >
-              <div className="relative inline-flex items-center gap-1.5 rounded-2xl border border-sky-400 bg-sky-950/95 px-3 py-1.5 text-xs font-bold text-white shadow-xl">
-                <span className="absolute -top-1.5 right-4 h-0 w-0 border-x-[6px] border-x-transparent border-b-[6px] border-b-sky-400" />
-                <span className={isPureEmoji(myReaction.text) ? "text-xl leading-none" : ""}>
-                  {myReaction.text}
-                </span>
-              </div>
-            </div>
-          )}
+            );
+          })}
         </div>
 
         {/* Thin Linear Turn Progress Bar */}
-        <div className="h-[3px] w-full bg-neutral-900">
+        <div className="h-[2px] w-full bg-neutral-900">
           <div
             className={`h-full transition-all duration-150 ease-linear ${
               turnTimeLeft <= 5
@@ -732,29 +804,32 @@ export function Arena({
         </div>
       </div>
 
-      {/* 2. WORD CHAIN STREAM ONLY (Honeycomb background, no quick-chat clutter) */}
+      {/* 2. ROOMY WORD CHAIN STREAM ONLY (Honeycomb background) */}
       <main
         ref={chatContainerRef}
-        className="honeycomb-bg relative flex-1 overflow-y-auto overscroll-contain px-4 py-5 space-y-4"
+        className="honeycomb-bg relative flex-1 overflow-y-auto overscroll-contain px-2.5 py-2 space-y-2"
       >
         {!isConnected && (
-          <div className="sticky top-0 z-20 mx-auto max-w-xs rounded-full bg-rose-600 px-3.5 py-1.5 text-center text-xs font-bold text-white shadow-md animate-pulse">
+          <div className="sticky top-0 z-20 mx-auto max-w-xs rounded-full bg-rose-600 px-3 py-1 text-center text-[11px] font-bold text-white shadow-md animate-pulse">
             🔄 Connection lost — reconnecting...
           </div>
         )}
 
         {eventBanner && (
-          <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3.5 py-1.5 text-center text-xs font-bold text-black shadow-md">
+          <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3 py-1 text-center text-[11px] font-bold text-black shadow-md">
             {eventBanner}
           </div>
         )}
 
-        {drawOfferedByOpponent && (
-          <div className="sticky top-2 z-20 mx-auto max-w-xs rounded-2xl border border-amber-400/50 bg-neutral-900/95 p-3 text-center text-white shadow-xl backdrop-blur-xs animate-pop-in">
+        {drawNeedsMyResponse && (
+          <div className="sticky top-1 z-20 mx-auto max-w-xs rounded-2xl border border-amber-400/50 bg-neutral-900/95 p-2.5 text-center text-white shadow-xl backdrop-blur-xs animate-pop-in">
             <p className="text-xs font-bold text-amber-300">
-              🤝 {opponent?.name || "Opponent"} offered a Draw
+              🤝 {activeOfferer?.name || "Opponent"} offered a Draw
+              {activeNonForfeited.length > 2
+                ? ` (${drawAcceptedSet.size}/${activeNonForfeited.length})`
+                : ""}
             </p>
-            <div className="mt-2.5 flex items-center justify-center gap-2">
+            <div className="mt-2 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onPointerDown={(e) => e.preventDefault()}
@@ -775,30 +850,22 @@ export function Arena({
           </div>
         )}
 
-        {drawOfferedByMe && (
-          <div className="sticky top-2 z-10 mx-auto max-w-xs rounded-full border border-amber-400/40 bg-neutral-900/90 px-3.5 py-1 text-center text-[11px] font-bold text-amber-300 shadow-md">
-            🤝 Draw offered — waiting for {opponent?.name || "Opponent"}...
-          </div>
-        )}
-
-        {roomState.wordChain.length > 0 && (
-          <div className="text-center">
-            <span className="inline-block rounded-full bg-white/85 px-2.5 py-0.5 text-[10px] font-semibold text-neutral-500 border border-neutral-200/80 shadow-2xs">
-              💡 Tap any word for its meaning
-            </span>
+        {drawWaitingForOthers && (
+          <div className="sticky top-1 z-10 mx-auto max-w-xs rounded-full border border-amber-400/40 bg-neutral-900/90 px-3 py-1 text-center text-[11px] font-bold text-amber-300 shadow-md">
+            🤝 Draw pending ({drawAcceptedSet.size}/{activeNonForfeited.length} accepted)
           </div>
         )}
 
         {roomState.wordChain.length === 0 ? (
-          <div className="my-auto flex flex-col items-center justify-center text-center py-12 opacity-85">
-            <div className="rounded-2xl bg-white/90 px-4 py-3 shadow-xs border border-neutral-200">
-              <p className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
-                {Math.round(roomState.matchDurationSeconds / 60)}-Minute Match Started!
+          <div className="my-auto flex flex-col items-center justify-center text-center py-6 opacity-90">
+            <div className="rounded-2xl bg-white/90 px-3.5 py-2.5 shadow-xs border border-neutral-200">
+              <p className="text-[11px] font-bold text-neutral-700 uppercase tracking-wider">
+                {Math.round(roomState.matchDurationSeconds / 60)}-Minute Match • {roomState.players.length} Players
               </p>
-              <p className="mt-1 text-sm text-neutral-600">
+              <p className="mt-0.5 text-xs text-neutral-600">
                 {isMyTurn
-                  ? "It's your turn! Send any valid word to kick off the chain."
-                  : `${opponent?.name || "Opponent"}'s turn to send the first word.`}
+                  ? "It's your turn! Send any valid word to start."
+                  : `${activeTurnPlayer?.name || opponent?.name || "Opponent"}'s turn to start.`}
               </p>
             </div>
           </div>
@@ -810,26 +877,26 @@ export function Arena({
               return (
                 <div
                   key={`word-${index}-${entry.timestamp}`}
-                  className="flex items-center justify-end gap-2.5"
+                  className="flex items-end justify-end gap-2"
                 >
-                  <div className="flex flex-col items-end max-w-[75%]">
+                  <div className="flex flex-col items-end max-w-[78%]">
                     <button
                       type="button"
                       onPointerDown={(e) => e.preventDefault()}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => void handlePeekWord(entry.word)}
-                      className="relative rounded-2xl bg-[#0284c7] px-4 py-2.5 text-left text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95"
+                      className="relative rounded-2xl bg-[#0284c7] px-3.5 py-1.5 text-left text-sm sm:text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95"
                     >
                       {entry.word}
-                      <span className="absolute -right-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-[#0284c7]" />
+                      <span className="ml-1.5 text-[10px] font-bold text-sky-100/80">
+                        +{entry.score}
+                      </span>
+                      <span className="absolute -right-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-l-[7px] border-l-[#0284c7]" />
                     </button>
-                    <span className="mt-0.5 text-[10px] font-bold text-neutral-500 mr-2">
-                      +{entry.score} pts
-                    </span>
                   </div>
 
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-sky-500 bg-sky-100 shadow-xs">
-                    <svg className="h-6 w-6 text-sky-700" fill="currentColor" viewBox="0 0 24 24">
+                  <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 border-sky-500 bg-sky-100 shadow-xs">
+                    <svg className="h-4 w-4 text-sky-700" fill="currentColor" viewBox="0 0 24 24">
                       <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
                     </svg>
                   </div>
@@ -837,100 +904,161 @@ export function Arena({
               );
             }
 
+            const themeIdx = opponentThemeIndexMap.get(entry.playerId) ?? 0;
+            const theme = OPPONENT_THEMES[themeIdx]!;
+
             return (
               <div
                 key={`word-${index}-${entry.timestamp}`}
-                className="flex items-center justify-start gap-2.5"
+                className="flex items-end justify-start gap-2"
               >
-                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-100 shadow-xs">
-                  <svg className="h-6 w-6 text-emerald-700" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
-                  </svg>
+                <div
+                  className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 shadow-xs ${theme.avatarBorder}`}
+                >
+                  <span className="text-[10px] font-black uppercase">
+                    {(entry.playerName || "O").slice(0, 1)}
+                  </span>
                 </div>
 
-                <div className="flex flex-col items-start max-w-[75%]">
+                <div className="flex flex-col items-start max-w-[78%]">
+                  {isMultiPlayer && (
+                    <span className={`ml-1 mb-0.5 text-[10px] font-extrabold leading-none ${theme.nameTag}`}>
+                      {entry.playerName}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onPointerDown={(e) => e.preventDefault()}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => void handlePeekWord(entry.word)}
-                    className="relative rounded-2xl bg-[#059669] px-4 py-2.5 text-left text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95"
+                    className={`relative rounded-2xl px-3.5 py-1.5 text-left text-sm sm:text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95 ${theme.bubbleBg}`}
                   >
                     {entry.word}
-                    <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-[#059669]" />
+                    <span className="ml-1.5 text-[10px] font-bold text-white/80">
+                      +{entry.score}
+                    </span>
+                    <span
+                      className={`absolute -left-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-r-[7px] ${theme.bubbleArrow}`}
+                    />
                   </button>
-                  <span className="mt-0.5 text-[10px] font-bold text-neutral-500 ml-2">
-                    +{entry.score} pts
-                  </span>
                 </div>
               </div>
             );
           })
         )}
 
-        {/* WhatsApp-style Typing Bubble: ONLY shown while opponent is actively typing */}
-        {showOpponentTyping && (
-          <div className="flex items-center gap-2.5 pt-1 animate-pop-in">
-            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-100 shadow-xs">
-              <svg className="h-6 w-6 text-emerald-700" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
-              </svg>
-            </div>
-            <div className="relative rounded-2xl bg-[#059669]/90 px-4 py-3 text-white shadow-sm">
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce"></span>
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.2s]"></span>
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.4s]"></span>
-              </span>
-              <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-0 w-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-[#059669]/90" />
-            </div>
+        {roomState.wordChain.length === 1 && (
+          <div className="text-center pt-0.5">
+            <span className="inline-block rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-neutral-500 border border-neutral-200/80">
+              💡 Tap any word for its meaning
+            </span>
           </div>
+        )}
+
+        {/* WhatsApp-style Typing Bubble: ONLY shown while an opponent is actively typing */}
+        {typingPlayer && roomState.status === "active" && (
+          (() => {
+            const themeIdx = opponentThemeIndexMap.get(typingPlayer.id) ?? 0;
+            const theme = OPPONENT_THEMES[themeIdx]!;
+            return (
+              <div className="flex items-end gap-2 pt-0.5 animate-pop-in">
+                <div
+                  className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 shadow-xs ${theme.avatarBorder}`}
+                >
+                  <span className="text-[10px] font-black uppercase">
+                    {typingPlayer.name.slice(0, 1)}
+                  </span>
+                </div>
+                <div className="flex flex-col items-start">
+                  {isMultiPlayer && (
+                    <span className={`ml-1 mb-0.5 text-[10px] font-bold leading-none ${theme.nameTag}`}>
+                      {typingPlayer.name}
+                    </span>
+                  )}
+                  <div className={`relative rounded-2xl px-3.5 py-2 text-white shadow-sm ${theme.typingBg}`}>
+                    <span className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce"></span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.2s]"></span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.4s]"></span>
+                    </span>
+                    <span
+                      className={`absolute -left-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-r-[7px] ${theme.typingArrow}`}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()
         )}
       </main>
 
-      {/* 3. BOTTOM QUICK CHAT + INPUT BAR */}
+      {/* 3. SLIM BOTTOM INPUT BAR + FLOATING TOGGLEABLE QUICK CHAT */}
       <footer
-        className={`relative bg-black px-3 pt-1.5 pb-2 sm:pb-3 shadow-2xl z-30 shrink-0 transition-colors ${
+        className={`relative bg-black px-2.5 py-1.5 shadow-2xl z-30 shrink-0 transition-colors ${
           isMyTurn && roomState.status === "active"
             ? "border-t-2 border-sky-500"
             : "border-t border-neutral-900"
         }`}
       >
         {rejectedReason && (
-          <div className="absolute -top-11 left-4 right-4 rounded-xl bg-rose-600 px-3 py-2 text-center text-xs font-bold text-white shadow-lg animate-shake">
+          <div className="absolute -top-10 left-3 right-3 rounded-xl bg-rose-600 px-3 py-1.5 text-center text-xs font-bold text-white shadow-lg animate-shake">
             ⚠️ {rejectedReason}
           </div>
         )}
 
-        {/* Quick Chat & Emoji Strip (keeps mobile keyboard steady on tap) */}
-        <div className="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {QUICK_CHAT_OPTIONS.map((text) => (
-            <button
-              key={text}
-              type="button"
-              onPointerDown={(e) => e.preventDefault()}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => handleQuickChatClick(text)}
-              className="shrink-0 rounded-full border border-white/15 bg-neutral-900 px-2.5 py-1 text-xs font-semibold text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
-            >
-              {text}
-            </button>
-          ))}
-        </div>
+        {/* Floating Quick Chat & Emoji Drawer (doesn't eat screen space when closed) */}
+        {showQuickChat && (
+          <div
+            onPointerDown={(e) => e.preventDefault()}
+            className="no-scrollbar absolute bottom-full left-0 right-0 flex items-center gap-1.5 overflow-x-auto border-t border-white/10 bg-black/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xs animate-pop-in"
+          >
+            {QUICK_CHAT_OPTIONS.map((text) => (
+              <button
+                key={text}
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  handleQuickChatClick(text);
+                  setShowQuickChat(false);
+                }}
+                className="shrink-0 rounded-full border border-white/15 bg-neutral-900 px-2.5 py-1 text-xs font-semibold text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5">
           {/* Starting Letter Badge */}
           <div
-            className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg shadow-xs transition-colors ${
+            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg shadow-xs transition-colors ${
               isMyTurn && roomState.status === "active"
                 ? "bg-[#0284c7] text-white ring-2 ring-sky-400/50"
                 : "bg-neutral-900 text-neutral-500"
             }`}
           >
-            <span className="font-serif text-2xl font-black tracking-tight">
+            <span className="font-serif text-xl font-black tracking-tight">
               {requiredLetter || "★"}
             </span>
           </div>
+
+          {/* 1-Tap Quick Chat Drawer Toggle */}
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setShowQuickChat((v) => !v)}
+            aria-label="Toggle quick chat reactions"
+            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border text-base transition active:scale-90 ${
+              showQuickChat
+                ? "border-sky-400 bg-sky-500/20 text-white"
+                : "border-white/15 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+            }`}
+          >
+            😊
+          </button>
 
           {/* Visible text layer + transparent password input overlay */}
           <div
@@ -938,7 +1066,7 @@ export function Arena({
               unlockAudio();
               inputRef.current?.focus();
             }}
-            className={`relative flex flex-1 items-center rounded-md px-3.5 py-2.5 shadow-inner min-h-[44px] cursor-text overflow-hidden transition-all ${
+            className={`relative flex flex-1 items-center rounded-md px-3 py-1.5 shadow-inner min-h-[38px] cursor-text overflow-hidden transition-all ${
               isMyTurn && roomState.status === "active"
                 ? "bg-white ring-2 ring-sky-400/70"
                 : "bg-neutral-200/90"
@@ -1016,11 +1144,11 @@ export function Arena({
             onMouseDown={(e) => e.preventDefault()}
             onClick={submitCurrentWord}
             disabled={!isMyTurn || !wordInput.trim() || roomState.status !== "active"}
-            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#0ea5e9] text-white shadow-md transition active:scale-90 disabled:opacity-40 hover:bg-[#0284c7]"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[#0ea5e9] text-white shadow-md transition active:scale-90 disabled:opacity-40 hover:bg-[#0284c7]"
             aria-label="Send Word"
           >
             <svg
-              className="h-5 w-5 transform translate-x-0.5 -rotate-45"
+              className="h-4 w-4 transform translate-x-0.5 -rotate-45"
               fill="currentColor"
               viewBox="0 0 20 20"
             >
@@ -1101,11 +1229,19 @@ export function Arena({
             <div className="text-3xl">🚪</div>
             <h3 className="mt-1.5 text-base font-black text-white">Exit Match?</h3>
             <p className="mt-1 text-xs text-neutral-400">
-              Leaving now counts as a forfeit and awards the win to{" "}
-              <span className="font-semibold text-emerald-400">
-                {opponent?.name || "your opponent"}
-              </span>
-              .
+              {activeNonForfeited.length > 2 ? (
+                <>Leaving now forfeits your spot while the remaining players continue.</>
+              ) : (
+                <>
+                  Leaving now counts as a forfeit and awards the win to{" "}
+                  <span className="font-semibold text-emerald-400">
+                    {activeNonForfeited.find((p) => p.id !== currentPlayer.id)?.name ||
+                      opponent?.name ||
+                      "your opponent"}
+                  </span>
+                  .
+                </>
+              )}
             </p>
             <div className="mt-4 flex items-center gap-2">
               <button

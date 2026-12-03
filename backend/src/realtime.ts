@@ -6,6 +6,7 @@ import { getRoomState } from "./lib/gameState.js";
 import {
   createRoom,
   updateMatchDuration,
+  updateMaxPlayers,
   joinRoom,
   rejoinRoom,
   startMatch,
@@ -76,15 +77,18 @@ export function attachRealtime(server: HttpServer) {
       async ({
         playerName,
         matchDurationSeconds,
+        maxPlayers,
       }: {
         playerName: string;
         matchDurationSeconds?: number;
+        maxPlayers?: number;
       }) => {
         try {
           const { room, player } = await createRoom(
             playerName,
             socket.id,
-            matchDurationSeconds
+            matchDurationSeconds,
+            maxPlayers
           );
           socket.join(room.roomCode);
           socket.emit("room:created", { room, player });
@@ -110,6 +114,19 @@ export function attachRealtime(server: HttpServer) {
           io.to(room.roomCode).emit("room:updated", room);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to update match duration";
+          socket.emit("game:error", { message });
+        }
+      }
+    );
+
+    socket.on(
+      "room:update-max-players",
+      async ({ roomCode, maxPlayers }: { roomCode: string; maxPlayers: number }) => {
+        try {
+          const room = await updateMaxPlayers(roomCode, socket.id, maxPlayers);
+          io.to(room.roomCode).emit("room:updated", room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to update player limit";
           socket.emit("game:error", { message });
         }
       }
@@ -221,7 +238,7 @@ export function attachRealtime(server: HttpServer) {
 
     socket.on("match:quit", async ({ roomCode }: { roomCode: string }) => {
       try {
-        const room = await quitMatch(roomCode, socket.id);
+        const room = await quitMatch(roomCode, socket.id, broadcastRoom);
         if (room) {
           const quitter = room.players.find((p) => p.socketId === socket.id);
           if (quitter) {

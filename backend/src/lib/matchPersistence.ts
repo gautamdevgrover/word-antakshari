@@ -5,8 +5,9 @@ export async function persistMatchResult(room: RoomState): Promise<string | null
   try {
     if (room.players.length < 2) return null;
 
-    const p1 = room.players[0];
-    const p2 = room.players[1];
+    const ranked = [...room.players].sort((a, b) => b.score - a.score);
+    const p1 = ranked[0];
+    const p2 = ranked[1];
     if (!p1 || !p2) return null;
 
     let winnerName = "Tie";
@@ -16,9 +17,12 @@ export async function persistMatchResult(room: RoomState): Promise<string | null
       winnerName = room.players.find((p) => p.id === room.winnerId)?.name || "Tie";
     } else if (p1.score > p2.score) {
       winnerName = p1.name;
-    } else if (p2.score > p1.score) {
-      winnerName = p2.name;
     }
+
+    const standingsSummary =
+      room.players.length > 2
+        ? ` | Standings: ${ranked.map((p) => `${p.name}: ${p.score}`).join(", ")}`
+        : "";
 
     const created = await prisma.match.create({
       data: {
@@ -34,7 +38,7 @@ export async function persistMatchResult(room: RoomState): Promise<string | null
           create: room.roundHistory.map((rh) => ({
             roundNumber: rh.roundNumber,
             winnerName: rh.winnerName,
-            reason: rh.reason,
+            reason: `${rh.reason}${standingsSummary}`,
           })),
         },
       },

@@ -1,6 +1,7 @@
 export type RoomStatus = 'waiting' | 'starting' | 'active' | 'round_over' | 'game_over';
 
 export type MatchDurationSeconds = 180 | 300 | 600;
+export type MaxPlayersOption = 2 | 3 | 4;
 
 export interface Player {
   id: string;
@@ -9,6 +10,7 @@ export interface Player {
   score: number;
   roundsWon: number;
   connected: boolean;
+  forfeited?: boolean;
 }
 
 export interface WordEntry {
@@ -30,7 +32,7 @@ export interface RoundResult {
 export type MatchEndReason = "timeout" | "draw_agreed" | "forfeit";
 
 export interface LastEvent {
-  type: "turn_timeout" | "match_end" | "draw_declined";
+  type: "turn_timeout" | "match_end" | "draw_declined" | "player_left";
   message: string;
   timestamp: number;
 }
@@ -39,6 +41,7 @@ export interface RoomState {
   roomCode: string;
   hostId: string;
   status: RoomStatus;
+  maxPlayers: MaxPlayersOption;
   players: Player[];
   currentRound: number;
   totalRounds: number;
@@ -55,6 +58,7 @@ export interface RoomState {
   wordChain: WordEntry[];
   lastEvent?: LastEvent | null;
   drawOfferBy?: string | null;
+  drawAcceptedBy?: string[];
   endReason?: MatchEndReason | null;
   winnerId?: string | null;
 }

@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
-import type { ChatMessage, MatchDurationSeconds, Player, RoomState } from "../types/game";
+import type {
+  ChatMessage,
+  MatchDurationSeconds,
+  MaxPlayersOption,
+  Player,
+  RoomState,
+} from "../types/game";
 
 const SESSION_KEY = "word_antakshari_session";
 
@@ -47,14 +53,14 @@ function clearSession(): void {
 export function useGameSocket() {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
-  const typingClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const [isConnected, setIsConnected] = useState(false);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
-  const [isOpponentTyping, setIsOpponentTyping] = useState(false);
+  const [typingPlayerIds, setTypingPlayerIds] = useState<Record<string, boolean>>({});
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
@@ -65,12 +71,25 @@ export function useGameSocket() {
     id: number;
   } | null>(null);
 
-  const clearOpponentTyping = useCallback(() => {
-    if (typingClearTimeoutRef.current) {
-      clearTimeout(typingClearTimeoutRef.current);
-      typingClearTimeoutRef.current = null;
+  const clearOpponentTyping = useCallback((playerId?: string) => {
+    if (playerId) {
+      const existing = typingTimersRef.current.get(playerId);
+      if (existing) {
+        clearTimeout(existing);
+        typingTimersRef.current.delete(playerId);
+      }
+      setTypingPlayerIds((prev) => {
+        if (!prev[playerId]) return prev;
+        const next = { ...prev };
+        delete next[playerId];
+        return next;
+      });
+      return;
     }
-    setIsOpponentTyping(false);
+
+    typingTimersRef.current.forEach((timer) => clearTimeout(timer));
+    typingTimersRef.current.clear();
+    setTypingPlayerIds({});
   }, []);
 
   useEffect(() => {
@@ -170,16 +189,31 @@ export function useGameSocket() {
       "player:typing",
       ({ playerId, isTyping }: { playerId: string; isTyping: boolean }) => {
         if (playerId === currentPlayerIdRef.current) return;
-        if (typingClearTimeoutRef.current) {
-          clearTimeout(typingClearTimeoutRef.current);
-          typingClearTimeoutRef.current = null;
+        const existing = typingTimersRef.current.get(playerId);
+        if (existing) {
+          clearTimeout(existing);
+          typingTimersRef.current.delete(playerId);
         }
-        setIsOpponentTyping(isTyping);
+        setTypingPlayerIds((prev) => {
+          if (!isTyping) {
+            if (!prev[playerId]) return prev;
+            const next = { ...prev };
+            delete next[playerId];
+            return next;
+          }
+          return { ...prev, [playerId]: true };
+        });
         if (isTyping) {
-          typingClearTimeoutRef.current = setTimeout(() => {
-            setIsOpponentTyping(false);
-            typingClearTimeoutRef.current = null;
+          const timer = setTimeout(() => {
+            typingTimersRef.current.delete(playerId);
+            setTypingPlayerIds((prev) => {
+              if (!prev[playerId]) return prev;
+              const next = { ...prev };
+              delete next[playerId];
+              return next;
+            });
           }, 3500);
+          typingTimersRef.current.set(playerId, timer);
         }
       }
     );
@@ -197,7 +231,7 @@ export function useGameSocket() {
         submittingPlayer: Player;
       }) => {
         if (data.submittingPlayer.id !== currentPlayerIdRef.current) {
-          clearOpponentTyping();
+          clearOpponentTyping(data.submittingPlayer.id);
         }
         setLastAcceptedWord({
           word: data.word,
@@ -226,12 +260,20 @@ export function useGameSocket() {
   }, [clearOpponentTyping]);
 
   const createRoom = useCallback(
-    (playerName: string, matchDurationSeconds: MatchDurationSeconds = 300) => {
+    (
+      playerName: string,
+      matchDurationSeconds: MatchDurationSeconds = 300,
+      maxPlayers: MaxPlayersOption = 2
+    ) => {
       if (!socketRef.current) return;
       clearSession();
       setErrorMessage(null);
       setRejectedEvent(null);
-      socketRef.current.emit("room:create", { playerName, matchDurationSeconds });
+      socketRef.current.emit("room:create", {
+        playerName,
+        matchDurationSeconds,
+        maxPlayers,
+      });
     },
     []
   );
@@ -243,6 +285,18 @@ export function useGameSocket() {
       socketRef.current.emit("room:update-duration", {
         roomCode: roomState.roomCode,
         matchDurationSeconds,
+      });
+    },
+    [roomState]
+  );
+
+  const updateMaxPlayers = useCallback(
+    (maxPlayers: MaxPlayersOption) => {
+      if (!socketRef.current || !roomState) return;
+      setErrorMessage(null);
+      socketRef.current.emit("room:update-max-players", {
+        roomCode: roomState.roomCode,
+        maxPlayers,
       });
     },
     [roomState]
@@ -360,9 +414,10 @@ export function useGameSocket() {
     rejectedId: rejectedEvent?.id ?? null,
     lastAcceptedWord,
     latestChatMessage,
-    isOpponentTyping,
+    typingPlayerIds,
     createRoom,
     updateMatchDuration,
+    updateMaxPlayers,
     joinRoom,
     startGame,
     submitWord,

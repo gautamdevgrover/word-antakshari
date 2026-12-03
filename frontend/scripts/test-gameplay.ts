@@ -233,6 +233,59 @@ async function runGameplayTest() {
   socket1Rejoined.disconnect();
   socket2.disconnect();
 
+  // Step 15: 3-player room turn rotation, partial draw approval, and continue-on-quit
+  const sA = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
+  const sB = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
+  const sC = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
+  await Promise.all([
+    new Promise<void>((r) => sA.on("connect", r)),
+    new Promise<void>((r) => sB.on("connect", r)),
+    new Promise<void>((r) => sC.on("connect", r)),
+  ]);
+
+  const room3Promise = new Promise<any>((r) => sA.once("room:created", r));
+  sA.emit("room:create", { playerName: "PlayerA", matchDurationSeconds: 180, maxPlayers: 3 });
+  const { room: room3, player: pA } = await room3Promise;
+  assert.equal(room3.maxPlayers, 3);
+
+  const joinB = new Promise<any>((r) => sB.once("room:joined", r));
+  sB.emit("room:join", { roomCode: room3.roomCode, playerName: "PlayerB" });
+  const { player: pB } = await joinB;
+
+  const joinC = new Promise<any>((r) => sC.once("room:joined", r));
+  sC.emit("room:join", { roomCode: room3.roomCode, playerName: "PlayerC" });
+  const { player: pC } = await joinC;
+
+  const start3 = new Promise<any>((r) => sA.once("room:updated", r));
+  sA.emit("game:start", { roomCode: room3.roomCode });
+  const active3 = await start3;
+  assert.equal(active3.currentTurnPlayerId, pA.id);
+
+  // Turn rotates A -> B -> C -> A
+  const turnB = new Promise<any>((r) => sB.once("room:updated", r));
+  sA.emit("word:submit", { roomCode: room3.roomCode, word: "apple" });
+  assert.equal((await turnB).currentTurnPlayerId, pB.id);
+
+  const turnC = new Promise<any>((r) => sC.once("room:updated", r));
+  sB.emit("word:submit", { roomCode: room3.roomCode, word: "elephant" });
+  assert.equal((await turnC).currentTurnPlayerId, pC.id);
+
+  const turnA = new Promise<any>((r) => sA.once("room:updated", r));
+  sC.emit("word:submit", { roomCode: room3.roomCode, word: "tiger" });
+  assert.equal((await turnA).currentTurnPlayerId, pA.id);
+
+  // C quits -> match continues between A and B!
+  const cQuitPromise = new Promise<any>((r) => sA.once("room:updated", r));
+  sC.emit("match:quit", { roomCode: room3.roomCode });
+  const afterCQuit = await cQuitPromise;
+  assert.equal(afterCQuit.status, "active");
+  assert.equal(afterCQuit.players.find((p: any) => p.id === pC.id)?.forfeited, true);
+
+  sA.disconnect();
+  sB.disconnect();
+  sC.disconnect();
+  console.log("PASS: 3-player turn rotation & continue-on-quit verified.");
+
   console.log("=== ALL MULTIPLAYER GAMEPLAY INTEGRATION TESTS PASSED! ===");
 }
 

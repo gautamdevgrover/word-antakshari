@@ -15,9 +15,10 @@ export default function Home() {
     rejectedId,
     lastAcceptedWord,
     latestChatMessage,
-    isOpponentTyping,
+    typingPlayerIds,
     createRoom,
     updateMatchDuration,
+    updateMaxPlayers,
     joinRoom,
     startGame,
     submitWord,
@@ -40,6 +41,7 @@ export default function Home() {
         errorMessage={errorMessage}
         onCreateRoom={createRoom}
         onUpdateDuration={updateMatchDuration}
+        onUpdateMaxPlayers={updateMaxPlayers}
         onJoinRoom={joinRoom}
         onStartGame={startGame}
         onLeaveRoom={leaveRoom}
@@ -57,7 +59,7 @@ export default function Home() {
         rejectedId={rejectedId}
         lastAcceptedWord={lastAcceptedWord}
         latestChatMessage={latestChatMessage}
-        isOpponentTyping={isOpponentTyping}
+        typingPlayerIds={typingPlayerIds}
         onSubmitWord={submitWord}
         onTypingChange={emitTyping}
         onSendQuickChat={sendQuickChat}

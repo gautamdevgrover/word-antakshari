@@ -2,15 +2,20 @@
 
 import { useState, useEffect } from "react";
 import { unlockAudio } from "../lib/sound";
-import type { MatchDurationSeconds, Player, RoomState } from "../types/game";
+import type { MatchDurationSeconds, MaxPlayersOption, Player, RoomState } from "../types/game";
 
 interface LobbyProps {
   roomState: RoomState | null;
   currentPlayer: Player | null;
   isConnected: boolean;
   errorMessage: string | null;
-  onCreateRoom: (playerName: string, matchDurationSeconds: MatchDurationSeconds) => void;
+  onCreateRoom: (
+    playerName: string,
+    matchDurationSeconds: MatchDurationSeconds,
+    maxPlayers: MaxPlayersOption
+  ) => void;
   onUpdateDuration: (matchDurationSeconds: MatchDurationSeconds) => void;
+  onUpdateMaxPlayers: (maxPlayers: MaxPlayersOption) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
@@ -22,6 +27,19 @@ const DURATION_OPTIONS: { seconds: MatchDurationSeconds; label: string; tag: str
   { seconds: 600, label: "10 Min", tag: "Long" },
 ];
 
+const PLAYER_COUNT_OPTIONS: { count: MaxPlayersOption; label: string; tag: string }[] = [
+  { count: 2, label: "2 Players", tag: "1v1" },
+  { count: 3, label: "3 Players", tag: "Trio" },
+  { count: 4, label: "4 Players", tag: "Squad" },
+];
+
+const SEAT_BADGE_CLASSES = [
+  "bg-emerald-800",
+  "bg-sky-700",
+  "bg-violet-700",
+  "bg-amber-600",
+];
+
 export function Lobby({
   roomState,
   currentPlayer,
@@ -29,6 +47,7 @@ export function Lobby({
   errorMessage,
   onCreateRoom,
   onUpdateDuration,
+  onUpdateMaxPlayers,
   onJoinRoom,
   onStartGame,
   onLeaveRoom,
@@ -36,6 +55,7 @@ export function Lobby({
   const [playerName, setPlayerName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState("");
   const [matchDuration, setMatchDuration] = useState<MatchDurationSeconds>(300);
+  const [maxPlayers, setMaxPlayers] = useState<MaxPlayersOption>(2);
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<"create" | "join">("create");
   const [installPrompt, setInstallPrompt] = useState<
@@ -87,7 +107,7 @@ export function Lobby({
     e.preventDefault();
     unlockAudio();
     if (!playerName.trim()) return;
-    onCreateRoom(playerName.trim(), matchDuration);
+    onCreateRoom(playerName.trim(), matchDuration, maxPlayers);
   };
 
   const handleJoin = (e: React.FormEvent) => {
@@ -126,9 +146,9 @@ export function Lobby({
   // Waiting Room View
   if (roomState && roomState.status === "waiting") {
     const isHost = currentPlayer?.id === roomState.hostId;
-    const player1 = roomState.players[0];
-    const player2 = roomState.players[1];
-    const hasTwoPlayers = roomState.players.length >= 2 && Boolean(player2);
+    const roomMaxPlayers = roomState.maxPlayers || 2;
+    const canStart = roomState.players.length >= 2;
+    const emptySlots = Math.max(0, roomMaxPlayers - roomState.players.length);
     const durationMinutes = Math.round((roomState.matchDurationSeconds || 300) / 60);
 
     return (
@@ -164,66 +184,98 @@ export function Lobby({
         </header>
 
         {/* Players & Match Settings */}
-        <section className="my-auto space-y-4">
-          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-            <h2 className="text-xs font-bold tracking-wider text-emerald-900/70 uppercase">
-              Players (2 Max)
-            </h2>
-            <div className="mt-3 space-y-2.5">
-              {/* Player 1 (Host) */}
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-xs font-bold text-white">
-                    P1
-                  </span>
-                  <div className="flex items-center min-w-0">
-                    <span className="font-semibold text-emerald-950 truncate">
-                      {player1?.name}
-                    </span>
-                    {player1?.id === currentPlayer?.id && (
-                      <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">
-                        (You)
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
-                  Host
-                </span>
-              </div>
+        <section className="my-auto space-y-3.5 py-3">
+          {errorMessage && (
+            <div className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700 border border-red-200">
+              {errorMessage}
+            </div>
+          )}
 
-              {/* Player 2 (Challenger) */}
-              {hasTwoPlayers && player2 ? (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 border border-emerald-200">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">
-                      P2
-                    </span>
-                    <div className="flex items-center min-w-0">
-                      <span className="font-semibold text-emerald-950 truncate">
-                        {player2.name}
+          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold tracking-wider text-emerald-900/70 uppercase">
+                Players ({roomState.players.length} / {roomMaxPlayers})
+              </h2>
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+                {roomMaxPlayers}P Mode
+              </span>
+            </div>
+
+            {isHost && (
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                {PLAYER_COUNT_OPTIONS.map((opt) => {
+                  const active = roomMaxPlayers === opt.count;
+                  const disabled = opt.count < roomState.players.length;
+                  return (
+                    <button
+                      key={opt.count}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onUpdateMaxPlayers(opt.count)}
+                      className={`rounded-xl border py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                        active
+                          ? "border-emerald-700 bg-emerald-800 text-white shadow-xs"
+                          : "border-emerald-900/15 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-100/60"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mt-3 space-y-2">
+              {roomState.players.map((p, idx) => {
+                const isRoomHost = p.id === roomState.hostId;
+                const badgeClass = SEAT_BADGE_CLASSES[idx % SEAT_BADGE_CLASSES.length];
+                return (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2 border border-emerald-200"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${badgeClass} text-xs font-bold text-white`}
+                      >
+                        P{idx + 1}
                       </span>
-                      {player2.id === currentPlayer?.id && (
-                        <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">
-                          (You)
+                      <div className="flex items-center min-w-0">
+                        <span className="font-semibold text-emerald-950 truncate">
+                          {p.name}
                         </span>
-                      )}
+                        {p.id === currentPlayer?.id && (
+                          <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">
+                            (You)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+                      {isRoomHost ? "Host" : "Ready"}
+                    </span>
+                  </div>
+                );
+              })}
+
+              {Array.from({ length: emptySlots }).map((_, emptyIdx) => {
+                const seatNum = roomState.players.length + emptyIdx + 1;
+                return (
+                  <div
+                    key={`empty-${seatNum}`}
+                    className="flex items-center justify-between rounded-xl border border-dashed border-emerald-800/30 bg-emerald-50/40 px-3.5 py-2.5 text-emerald-900/60"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-7 w-7 animate-pulse items-center justify-center rounded-full border border-emerald-700/30 bg-white text-xs font-bold">
+                        P{seatNum}
+                      </span>
+                      <span className="text-xs font-medium">
+                        Waiting for player {seatNum} to join...
+                      </span>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
-                    Ready
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between rounded-xl border border-dashed border-emerald-800/30 bg-emerald-50/40 px-3.5 py-3 text-emerald-900/60">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 animate-pulse items-center justify-center rounded-full border border-emerald-700/30 bg-white text-xs font-bold">
-                      ...
-                    </span>
-                    <span className="text-sm font-medium">Waiting for player 2 to join...</span>
-                  </div>
-                </div>
-              )}
+                );
+              })}
             </div>
           </div>
 
@@ -270,7 +322,7 @@ export function Lobby({
 
         {/* Footer Actions */}
         <footer className="space-y-3">
-          {hasTwoPlayers ? (
+          {canStart ? (
             isHost ? (
               <button
                 onClick={() => {
@@ -280,7 +332,9 @@ export function Lobby({
                 type="button"
                 className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 hover:bg-emerald-900"
               >
-                Start {durationMinutes}-Min Match 🚀
+                {roomState.players.length < roomMaxPlayers
+                  ? `Start Match (${roomState.players.length}/${roomMaxPlayers} Joined) 🚀`
+                  : `Start ${durationMinutes}-Min Match 🚀`}
               </button>
             ) : (
               <div className="rounded-xl bg-emerald-100 py-3 text-center text-sm font-semibold text-emerald-900">
@@ -289,7 +343,7 @@ export function Lobby({
             )
           ) : (
             <div className="rounded-xl bg-emerald-50 py-3 text-center text-xs font-semibold text-emerald-900/80">
-              Share the room code or link above so your friend can join!
+              Share the room code or link above so friends can join!
             </div>
           )}
 
@@ -311,7 +365,7 @@ export function Lobby({
       <header>
         <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100/80 px-3 py-1 text-xs font-bold tracking-widest text-emerald-900 uppercase">
           <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse"></span>
-          2 Players • Online Multiplayer
+          2–4 Players • Online Multiplayer
         </div>
         <h1 className="mt-3 text-4xl font-black text-emerald-950 sm:text-5xl leading-tight">
           Word<br />Antakshari
@@ -372,7 +426,40 @@ export function Lobby({
         </div>
 
         {mode === "create" ? (
-          <form onSubmit={handleCreate} className="space-y-4">
+          <form onSubmit={handleCreate} className="space-y-3.5">
+            {/* Players Selection (2P / 3P / 4P like Ludo) */}
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+              <span className="block text-xs font-bold text-emerald-900 uppercase">
+                Players in Room
+              </span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                {PLAYER_COUNT_OPTIONS.map((opt) => {
+                  const selected = maxPlayers === opt.count;
+                  return (
+                    <button
+                      key={opt.count}
+                      type="button"
+                      onClick={() => setMaxPlayers(opt.count)}
+                      className={`flex flex-col items-center rounded-xl border py-2 transition ${
+                        selected
+                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
+                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
+                      }`}
+                    >
+                      <span className="text-sm font-black">{opt.label}</span>
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          selected ? "text-emerald-100" : "text-emerald-900/60"
+                        }`}
+                      >
+                        {opt.tag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Match Time Selection */}
             <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
               <span className="block text-xs font-bold text-emerald-900 uppercase">

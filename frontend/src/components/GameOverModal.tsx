@@ -18,27 +18,41 @@ export function GameOverModal({
   onRematch,
   onLeaveRoom,
 }: GameOverModalProps) {
+  const isMultiPlayer = roomState.players.length > 2;
   const opponent = roomState.players.find((p) => p.id !== currentPlayer.id);
-  const myScore = currentPlayer.score || 0;
-  const oppScore = opponent?.score || 0;
+  const rankedPlayers = [...roomState.players].sort((a, b) => {
+    if (Boolean(a.forfeited) !== Boolean(b.forfeited)) {
+      return a.forfeited ? 1 : -1;
+    }
+    return (b.score || 0) - (a.score || 0);
+  });
+
+  const activePlayers = rankedPlayers.filter((p) => !p.forfeited);
+  const topScore = activePlayers[0]?.score ?? 0;
+  const topScorers = activePlayers.filter((p) => (p.score || 0) === topScore);
 
   let winnerPlayer: Player | null = null;
   if (roomState.endReason === "draw_agreed") {
     winnerPlayer = null;
   } else if (roomState.winnerId) {
     winnerPlayer = roomState.players.find((p) => p.id === roomState.winnerId) || null;
-  } else if (myScore > oppScore) {
-    winnerPlayer = currentPlayer;
-  } else if (oppScore > myScore) {
-    winnerPlayer = opponent || null;
+  } else if (topScorers.length === 1 && topScorers[0]) {
+    winnerPlayer = topScorers[0];
   }
 
+  const myScore = currentPlayer.score || 0;
+  const oppScore = opponent?.score || 0;
   const isAgreedDraw = roomState.endReason === "draw_agreed";
   const isForfeit = roomState.endReason === "forfeit";
   const isWinner = !isAgreedDraw && winnerPlayer?.id === currentPlayer.id;
   const isTie = isAgreedDraw || winnerPlayer === null;
   const scoreDiff = Math.abs(myScore - oppScore);
   const minutes = Math.round((roomState.matchDurationSeconds || 300) / 60);
+
+  const wordCountsByPlayer = roomState.wordChain.reduce<Record<string, number>>((acc, w) => {
+    acc[w.playerId] = (acc[w.playerId] || 0) + 1;
+    return acc;
+  }, {});
 
   // Play victory, defeat, or tie sound when modal appears
   useEffect(() => {
@@ -87,82 +101,129 @@ export function GameOverModal({
         </h2>
         <p className="mt-1 text-xs font-semibold text-amber-400">
           {isAgreedDraw
-            ? `Match ended in a mutual draw (${myScore}–${oppScore} pts)`
+            ? isMultiPlayer
+              ? `All players agreed to a draw!`
+              : `Match ended in a mutual draw (${myScore}–${oppScore} pts)`
             : isForfeit && isWinner
-            ? `${opponent?.name || "Opponent"} exited the match early`
+            ? isMultiPlayer
+              ? `Last active player standing — won by forfeit!`
+              : `${opponent?.name || "Opponent"} exited the match early`
             : isForfeit
             ? "Match ended by forfeit"
             : isTie
-            ? `${minutes}-minute match tied at ${myScore} points each`
+            ? `${minutes}-minute match tied at ${topScore} points`
+            : isMultiPlayer
+            ? `${winnerPlayer?.name} topped the ${roomState.players.length}-player leaderboard with ${winnerPlayer?.score || 0} pts!`
             : isWinner
             ? `Won the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}!`
             : `Lost the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}`}
         </p>
 
-        {/* Primary Scoreboard: Total Points */}
-        <div className="my-4 grid grid-cols-2 gap-2.5">
-          {/* Current Player Card */}
-          <div
-            className={`rounded-2xl p-3 border ${
-              isWinner
-                ? "border-amber-400/70 bg-sky-500/15"
-                : "border-white/10 bg-black/40"
-            }`}
-          >
-            <div className="flex items-center justify-center">
-              <span className="truncate text-xs font-bold text-sky-400">
-                {currentPlayer.name} (You)
-              </span>
-            </div>
-            {isWinner && (
-              <span className="mt-1 inline-block rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black tracking-wider text-amber-300 uppercase">
-                Winner
-              </span>
-            )}
-            <div className="mt-2">
-              <p className="font-mono text-3xl font-black text-white">{myScore}</p>
-              <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
-                Points
-              </p>
-            </div>
-            <div className="mt-2 border-t border-white/10 pt-1.5">
-              <p className="text-[11px] font-semibold text-neutral-400">
-                {myWordsCount} {myWordsCount === 1 ? "word" : "words"}
-              </p>
-            </div>
+        {/* Primary Scoreboard: 2-Column Duo or Ranked Multi-Player Leaderboard */}
+        {isMultiPlayer ? (
+          <div className="my-4 space-y-2 text-left">
+            {rankedPlayers.map((p, idx) => {
+              const pIsMe = p.id === currentPlayer.id;
+              const pIsWinner = !isAgreedDraw && winnerPlayer?.id === p.id;
+              const pWords = wordCountsByPlayer[p.id] || 0;
+              const rankBadge = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 ${
+                    pIsWinner
+                      ? "border-amber-400/70 bg-amber-400/10"
+                      : pIsMe
+                      ? "border-sky-400/40 bg-sky-500/10"
+                      : "border-white/10 bg-black/40"
+                  } ${p.forfeited ? "opacity-55" : ""}`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 text-center text-sm font-black">{rankBadge}</span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-white">
+                        {p.name}
+                        {pIsMe ? " (You)" : ""}
+                      </p>
+                      <p className="text-[10px] text-neutral-400">
+                        {pWords} {pWords === 1 ? "word" : "words"}
+                        {p.forfeited ? " • Exited" : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <span className="font-mono text-lg font-black text-white">{p.score}</span>
+                    <span className="ml-1 text-[10px] text-neutral-400">pts</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
+        ) : (
+          <div className="my-4 grid grid-cols-2 gap-2.5">
+            {/* Current Player Card */}
+            <div
+              className={`rounded-2xl p-3 border ${
+                isWinner
+                  ? "border-amber-400/70 bg-sky-500/15"
+                  : "border-white/10 bg-black/40"
+              }`}
+            >
+              <div className="flex items-center justify-center">
+                <span className="truncate text-xs font-bold text-sky-400">
+                  {currentPlayer.name} (You)
+                </span>
+              </div>
+              {isWinner && (
+                <span className="mt-1 inline-block rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black tracking-wider text-amber-300 uppercase">
+                  Winner
+                </span>
+              )}
+              <div className="mt-2">
+                <p className="font-mono text-3xl font-black text-white">{myScore}</p>
+                <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
+                  Points
+                </p>
+              </div>
+              <div className="mt-2 border-t border-white/10 pt-1.5">
+                <p className="text-[11px] font-semibold text-neutral-400">
+                  {myWordsCount} {myWordsCount === 1 ? "word" : "words"}
+                </p>
+              </div>
+            </div>
 
-          {/* Opponent Card */}
-          <div
-            className={`rounded-2xl p-3 border ${
-              winnerPlayer?.id === opponent?.id
-                ? "border-amber-400/70 bg-emerald-500/15"
-                : "border-white/10 bg-black/40"
-            }`}
-          >
-            <div className="flex items-center justify-center">
-              <span className="truncate text-xs font-bold text-emerald-400">
-                {opponent?.name || "Opponent"}
-              </span>
-            </div>
-            {winnerPlayer?.id === opponent?.id && (
-              <span className="mt-1 inline-block rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black tracking-wider text-amber-300 uppercase">
-                Winner
-              </span>
-            )}
-            <div className="mt-2">
-              <p className="font-mono text-3xl font-black text-white">{oppScore}</p>
-              <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
-                Points
-              </p>
-            </div>
-            <div className="mt-2 border-t border-white/10 pt-1.5">
-              <p className="text-[11px] font-semibold text-neutral-400">
-                {oppWordsCount} {oppWordsCount === 1 ? "word" : "words"}
-              </p>
+            {/* Opponent Card */}
+            <div
+              className={`rounded-2xl p-3 border ${
+                winnerPlayer?.id === opponent?.id
+                  ? "border-amber-400/70 bg-emerald-500/15"
+                  : "border-white/10 bg-black/40"
+              }`}
+            >
+              <div className="flex items-center justify-center">
+                <span className="truncate text-xs font-bold text-emerald-400">
+                  {opponent?.name || "Opponent"}
+                </span>
+              </div>
+              {winnerPlayer?.id === opponent?.id && (
+                <span className="mt-1 inline-block rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black tracking-wider text-amber-300 uppercase">
+                  Winner
+                </span>
+              )}
+              <div className="mt-2">
+                <p className="font-mono text-3xl font-black text-white">{oppScore}</p>
+                <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
+                  Points
+                </p>
+              </div>
+              <div className="mt-2 border-t border-white/10 pt-1.5">
+                <p className="text-[11px] font-semibold text-neutral-400">
+                  {oppWordsCount} {oppWordsCount === 1 ? "word" : "words"}
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Match Highlights */}
         <div className="mb-4 space-y-2 rounded-2xl border border-white/10 bg-black/40 p-3 text-left text-xs">
