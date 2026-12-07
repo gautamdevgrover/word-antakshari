@@ -11,6 +11,8 @@ export interface Player {
   roundsWon: number;
   connected: boolean;
   forfeited?: boolean;
+  tabStrikes?: number;
+  lastStrikeAt?: number;
 }
 
 export interface WordEntry {
@@ -18,6 +20,7 @@ export interface WordEntry {
   playerId: string;
   playerName: string;
   score: number;
+  speedBonus?: number;
   timestamp: number;
 }
 
@@ -37,10 +40,10 @@ export interface RoundResult {
   wordCount?: number;
 }
 
-export type MatchEndReason = "timeout" | "draw_agreed" | "forfeit";
+export type MatchEndReason = "timeout" | "draw_agreed" | "forfeit" | "cheat_forfeit";
 
 export interface LastEvent {
-  type: "turn_timeout" | "match_end" | "draw_declined" | "player_left";
+  type: "turn_timeout" | "match_end" | "draw_declined" | "player_left" | "tab_warning";
   message: string;
   timestamp: number;
 }
@@ -57,6 +60,7 @@ export interface RoomState {
   currentTurnPlayerId: string | null;
   requiredLetter: string | null;
   lastWord: string | null;
+  turnStartedAt?: number | null;
   turnExpiresAt: number | null;
   matchDurationSeconds: number;
   matchEndsAt: number | null;

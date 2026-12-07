@@ -26,6 +26,11 @@ const ALLOWED_MATCH_DURATIONS = new Set<number>([180, 300, 600]);
 const ALLOWED_MAX_PLAYERS = new Set<number>([2, 3, 4]);
 const TURN_TIMEOUT_BONUS = 5;
 const TURN_TIMEOUT_MULTI_BONUS = 2;
+const SPEED_BONUS_WINDOW_MS = 5300; // 5s + brief network grace
+const SPEED_BONUS_POINTS = 4;
+const MAX_TAB_STRIKES = 2;
+const TAB_STRIKE_DEDUPE_MS = 2500;
+const TAB_OFFTURN_PENALTY = 3;
 
 const turnTimers = new Map<string, NodeJS.Timeout>();
 const matchTimers = new Map<string, NodeJS.Timeout>();
@@ -113,6 +118,7 @@ export async function createRoom(
     roundsWon: 0,
     connected: true,
     forfeited: false,
+    tabStrikes: 0,
   };
 
   const room: RoomState = {
@@ -127,6 +133,7 @@ export async function createRoom(
     currentTurnPlayerId: null,
     requiredLetter: null,
     lastWord: null,
+    turnStartedAt: null,
     turnExpiresAt: null,
     matchDurationSeconds: matchDuration,
     matchEndsAt: null,
@@ -249,6 +256,7 @@ export async function joinRoom(
     roundsWon: 0,
     connected: true,
     forfeited: false,
+    tabStrikes: 0,
   };
 
   room.players.push(newPlayer);
@@ -294,6 +302,8 @@ function startActiveClock(
     p.score = 0;
     p.roundsWon = 0;
     p.forfeited = false;
+    p.tabStrikes = 0;
+    p.lastStrikeAt = undefined;
   });
   room.roundHistory = [];
   room.wordChain = [];
@@ -313,10 +323,47 @@ function startActiveClock(
   room.requiredLetter = null;
   room.lastWord = null;
   room.matchEndsAt = now + matchDurationMs;
+  room.turnStartedAt = now;
   room.turnExpiresAt = now + turnDurationMs;
 
   scheduleMatchTimeout(code, matchDurationMs, onRoomUpdated);
   scheduleTurnTimeout(code, turnDurationMs, onRoomUpdated);
+}
+
+function advanceTurnClock(
+  room: RoomState,
+  nextPlayer: Player,
+  now: number,
+  onRoomUpdated?: (room: RoomState) => void
+): void {
+  const remainingMatchMs = room.matchEndsAt
+    ? Math.max(500, room.matchEndsAt - now)
+    : room.turnDurationSeconds * 1000;
+  const nextTurnMs = Math.min(room.turnDurationSeconds * 1000, remainingMatchMs);
+
+  room.currentTurnPlayerId = nextPlayer.id;
+  room.turnStartedAt = now;
+  room.turnExpiresAt = now + nextTurnMs;
+
+  if (onRoomUpdated) {
+    scheduleTurnTimeout(room.roomCode, nextTurnMs, onRoomUpdated);
+  }
+}
+
+function awardOtherPlayersBonus(
+  room: RoomState,
+  excludedPlayerId: string,
+  nextPlayer: Player
+): string {
+  const others = getActivePlayers(room).filter((p) => p.id !== excludedPlayerId);
+  if (others.length <= 1) {
+    nextPlayer.score += TURN_TIMEOUT_BONUS;
+    return `+${TURN_TIMEOUT_BONUS} pts to ${nextPlayer.name}`;
+  }
+  others.forEach((p) => {
+    p.score += TURN_TIMEOUT_MULTI_BONUS;
+  });
+  return `+${TURN_TIMEOUT_MULTI_BONUS} pts to others`;
 }
 
 export async function startMatch(
@@ -353,6 +400,7 @@ export async function submitWord(
   room: RoomState;
   acceptedWord: string;
   score: number;
+  speedBonus: number;
   nextLetter: string;
   submittingPlayer: Player;
 }> {
@@ -399,7 +447,9 @@ export async function submitWord(
   clearTurnTimer(code);
 
   const acceptedWord = validation.word!;
-  const score = validation.score!;
+  const elapsedMs = room.turnStartedAt ? now - room.turnStartedAt : Number.POSITIVE_INFINITY;
+  const speedBonus = elapsedMs >= 0 && elapsedMs <= SPEED_BONUS_WINDOW_MS ? SPEED_BONUS_POINTS : 0;
+  const score = validation.score! + speedBonus;
   const nextLetter = validation.nextLetter!;
 
   await addUsedWord(code, acceptedWord);
@@ -415,6 +465,7 @@ export async function submitWord(
     playerId: player.id,
     playerName: player.name,
     score,
+    ...(speedBonus > 0 ? { speedBonus } : {}),
     timestamp: now,
   });
 
@@ -423,19 +474,15 @@ export async function submitWord(
   if (!nextPlayer) {
     throw new Error("No active opponent remaining.");
   }
-  room.currentTurnPlayerId = nextPlayer.id;
-
-  const remainingMatchMs = room.matchEndsAt ? Math.max(500, room.matchEndsAt - now) : room.turnDurationSeconds * 1000;
-  const nextTurnMs = Math.min(room.turnDurationSeconds * 1000, remainingMatchMs);
-  room.turnExpiresAt = now + nextTurnMs;
+  advanceTurnClock(room, nextPlayer, now, onRoomUpdated);
 
   await saveRoomState(room);
-  scheduleTurnTimeout(code, nextTurnMs, onRoomUpdated);
 
   return {
     room,
     acceptedWord,
     score,
+    speedBonus,
     nextLetter,
     submittingPlayer: player,
   };
@@ -504,18 +551,7 @@ export async function handleTurnTimeout(
   if (!timedOutPlayer || !nextPlayer || otherActivePlayers.length === 0) return null;
 
   // Award bonus so stalling isn't rewarding, and pass turn in rotation with a fresh chain
-  let bonusMessage: string;
-  if (otherActivePlayers.length === 1) {
-    nextPlayer.score += TURN_TIMEOUT_BONUS;
-    bonusMessage = `+${TURN_TIMEOUT_BONUS} pts to ${nextPlayer.name}`;
-  } else {
-    otherActivePlayers.forEach((p) => {
-      p.score += TURN_TIMEOUT_MULTI_BONUS;
-    });
-    bonusMessage = `+${TURN_TIMEOUT_MULTI_BONUS} pts to others • ${nextPlayer.name}'s turn`;
-  }
-
-  room.currentTurnPlayerId = nextPlayer.id;
+  const bonusMessage = awardOtherPlayersBonus(room, timedOutPlayer.id, nextPlayer);
   room.requiredLetter = null;
   room.lastWord = null;
   room.lastEvent = {
@@ -524,15 +560,9 @@ export async function handleTurnTimeout(
     timestamp: now,
   };
 
-  const remainingMatchMs = room.matchEndsAt ? Math.max(500, room.matchEndsAt - now) : room.turnDurationSeconds * 1000;
-  const nextTurnMs = Math.min(room.turnDurationSeconds * 1000, remainingMatchMs);
-  room.turnExpiresAt = now + nextTurnMs;
+  advanceTurnClock(room, nextPlayer, now, onRoomUpdated);
 
   await saveRoomState(room);
-
-  if (onRoomUpdated) {
-    scheduleTurnTimeout(code, nextTurnMs, onRoomUpdated);
-  }
 
   return room;
 }
@@ -550,6 +580,7 @@ async function finalizeMatch(
   clearAllRoomTimers(room.roomCode);
 
   room.status = "game_over";
+  room.turnStartedAt = null;
   room.turnExpiresAt = null;
   room.matchEndsAt = null;
   room.currentTurnPlayerId = null;
@@ -744,17 +775,9 @@ export async function quitMatch(
   if (room.currentTurnPlayerId === player.id) {
     clearTurnTimer(code);
     const nextPlayer = getNextActivePlayer(room, player.id) || remaining[0]!;
-    room.currentTurnPlayerId = nextPlayer.id;
     room.requiredLetter = null;
     room.lastWord = null;
-    const remainingMatchMs = room.matchEndsAt
-      ? Math.max(500, room.matchEndsAt - now)
-      : room.turnDurationSeconds * 1000;
-    const nextTurnMs = Math.min(room.turnDurationSeconds * 1000, remainingMatchMs);
-    room.turnExpiresAt = now + nextTurnMs;
-    if (onRoomUpdated) {
-      scheduleTurnTimeout(code, nextTurnMs, onRoomUpdated);
-    }
+    advanceTurnClock(room, nextPlayer, now, onRoomUpdated);
   }
 
   room.lastEvent = {
@@ -764,6 +787,104 @@ export async function quitMatch(
   };
   await saveRoomState(room);
   return room;
+}
+
+export async function reportTabViolation(
+  roomCode: string,
+  socketId: string,
+  onRoomUpdated?: (room: RoomState) => void
+): Promise<{ room: RoomState; counted: boolean } | null> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+  if (!room || room.status !== "active") return null;
+
+  const player = room.players.find((p) => p.socketId === socketId);
+  if (!player || player.forfeited) return null;
+
+  const now = Date.now();
+  if (player.lastStrikeAt && now - player.lastStrikeAt < TAB_STRIKE_DEDUPE_MS) {
+    return { room, counted: false };
+  }
+
+  player.lastStrikeAt = now;
+  player.tabStrikes = (player.tabStrikes || 0) + 1;
+
+  // Strike 2: Automatic forfeit / disqualification
+  if (player.tabStrikes >= MAX_TAB_STRIKES) {
+    player.forfeited = true;
+    if (room.drawOfferBy === player.id) {
+      room.drawOfferBy = null;
+      room.drawAcceptedBy = [];
+    } else if (room.drawAcceptedBy?.length) {
+      room.drawAcceptedBy = room.drawAcceptedBy.filter((id) => id !== player.id);
+    }
+
+    const remaining = getActivePlayers(room);
+    if (remaining.length <= 1) {
+      const winner = remaining[0];
+      if (!winner) {
+        clearAllRoomTimers(code);
+        await saveRoomState(room);
+        return { room, counted: true };
+      }
+      winner.roundsWon = 1;
+      const finalized = await finalizeMatch(room, {
+        endReason: "cheat_forfeit",
+        winnerId: winner.id,
+        winnerName: winner.name,
+        reason: `${player.name} was disqualified (2/2 app-switch strikes). ${winner.name} wins!`,
+        eventMessage: `🚫 ${player.name} disqualified (2/2 app switches) — ${winner.name} wins!`,
+      });
+      return { room: finalized, counted: true };
+    }
+
+    // 3P/4P continues for remaining active players
+    if (room.hostId === player.id && remaining[0]) {
+      room.hostId = remaining[0].id;
+    }
+    if (room.currentTurnPlayerId === player.id) {
+      clearTurnTimer(code);
+      const nextPlayer = getNextActivePlayer(room, player.id) || remaining[0]!;
+      room.requiredLetter = null;
+      room.lastWord = null;
+      advanceTurnClock(room, nextPlayer, now, onRoomUpdated);
+    }
+
+    room.lastEvent = {
+      type: "tab_warning",
+      message: `🚫 ${player.name} disqualified (2/2 app switches)!`,
+      timestamp: now,
+    };
+    await saveRoomState(room);
+    return { room, counted: true };
+  }
+
+  // Strike 1: Live alert + skip turn (if active turn) or -3 pts (if off-turn)
+  if (room.currentTurnPlayerId === player.id) {
+    clearTurnTimer(code);
+    const nextPlayer = getNextActivePlayer(room, player.id);
+    if (nextPlayer) {
+      const bonusMsg = awardOtherPlayersBonus(room, player.id, nextPlayer);
+      room.requiredLetter = null;
+      room.lastWord = null;
+      advanceTurnClock(room, nextPlayer, now, onRoomUpdated);
+      room.lastEvent = {
+        type: "tab_warning",
+        message: `⚠️ ${player.name} switched apps! Strike 1/2 — turn skipped (${bonusMsg})`,
+        timestamp: now,
+      };
+    }
+  } else {
+    player.score = Math.max(0, player.score - TAB_OFFTURN_PENALTY);
+    room.lastEvent = {
+      type: "tab_warning",
+      message: `⚠️ ${player.name} switched apps! Strike 1/2 (-${TAB_OFFTURN_PENALTY} pts)`,
+      timestamp: now,
+    };
+  }
+
+  await saveRoomState(room);
+  return { room, counted: true };
 }
 
 export async function restartMatch(

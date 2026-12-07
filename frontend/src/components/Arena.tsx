@@ -94,6 +94,7 @@ interface ArenaProps {
   lastAcceptedWord: {
     word: string;
     score: number;
+    speedBonus: number;
     nextLetter: string;
     playerId: string;
     playerName: string;
@@ -107,6 +108,7 @@ interface ArenaProps {
   onOfferDraw: () => void;
   onRespondDraw: (accept: boolean) => void;
   onQuitMatch: () => void;
+  onReportTabViolation: () => void;
   onClearRejectedReason: () => void;
 }
 
@@ -132,6 +134,7 @@ export function Arena({
   onOfferDraw,
   onRespondDraw,
   onQuitMatch,
+  onReportTabViolation,
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
@@ -141,6 +144,8 @@ export function Arena({
   const [turnTimeLeft, setTurnTimeLeft] = useState<number>(roomState.turnDurationSeconds);
   const [matchTimeLeft, setMatchTimeLeft] = useState<number>(roomState.matchDurationSeconds);
   const [eventBanner, setEventBanner] = useState<string | null>(null);
+  const [speedBonusBanner, setSpeedBonusBanner] = useState<string | null>(null);
+  const [strikeWarningOpen, setStrikeWarningOpen] = useState(false);
   const [reactionsByPlayer, setReactionsByPlayer] = useState<Record<string, ChatMessage>>({});
   const [peekWord, setPeekWord] = useState<string | null>(null);
   const [peekLoading, setPeekLoading] = useState(false);
@@ -157,6 +162,7 @@ export function Arena({
   const meaningCacheRef = useRef<Map<string, WordMeaningResult>>(new Map());
   const prevChainLenRef = useRef(roomState.wordChain.length);
   const prevStatusRef = useRef<string | null>(null);
+  const prevMyStrikesRef = useRef<number>(currentPlayer.tabStrikes || 0);
   const lastAcceptedIdRef = useRef<number | null>(null);
   const lastRejectedIdRef = useRef<number | null>(null);
   const lastChatIdRef = useRef<string | null>(null);
@@ -164,6 +170,10 @@ export function Arena({
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteBlockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const speedBonusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const awayGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const awayStartedAtRef = useRef<number | null>(null);
+  const violationReportedForLeaveRef = useRef<boolean>(false);
   const lastTypingEmitAtRef = useRef<number>(0);
   const isCurrentlyTypingRef = useRef<boolean>(false);
   const lastEventTsRef = useRef<number | null>(null);
@@ -237,8 +247,103 @@ export function Arena({
       reactionTimers.clear();
       if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
       if (pasteBlockedTimerRef.current) clearTimeout(pasteBlockedTimerRef.current);
+      if (speedBonusTimerRef.current) clearTimeout(speedBonusTimerRef.current);
+      if (awayGraceTimerRef.current) clearTimeout(awayGraceTimerRef.current);
     };
   }, []);
+
+  // 2-Strike App/Tab-Switch Anti-Cheat Monitor (active match only, 2s grace window)
+  useEffect(() => {
+    if (roomState.status !== "active" || currentPlayer.forfeited) {
+      if (awayGraceTimerRef.current) {
+        clearTimeout(awayGraceTimerRef.current);
+        awayGraceTimerRef.current = null;
+      }
+      awayStartedAtRef.current = null;
+      violationReportedForLeaveRef.current = false;
+      return;
+    }
+
+    const triggerViolationIfNeeded = () => {
+      if (violationReportedForLeaveRef.current) return;
+      violationReportedForLeaveRef.current = true;
+      onReportTabViolation();
+    };
+
+    const startAwayCheck = () => {
+      if (awayStartedAtRef.current === null) {
+        awayStartedAtRef.current = Date.now();
+        violationReportedForLeaveRef.current = false;
+      }
+      if (!awayGraceTimerRef.current) {
+        awayGraceTimerRef.current = setTimeout(() => {
+          awayGraceTimerRef.current = null;
+          if (document.visibilityState === "hidden" || !document.hasFocus()) {
+            triggerViolationIfNeeded();
+          }
+        }, 2000);
+      }
+    };
+
+    const handleReturnCheck = () => {
+      if (awayGraceTimerRef.current) {
+        clearTimeout(awayGraceTimerRef.current);
+        awayGraceTimerRef.current = null;
+      }
+      if (
+        awayStartedAtRef.current !== null &&
+        !violationReportedForLeaveRef.current &&
+        Date.now() - awayStartedAtRef.current >= 2000
+      ) {
+        triggerViolationIfNeeded();
+      }
+      awayStartedAtRef.current = null;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        startAwayCheck();
+      } else {
+        handleReturnCheck();
+      }
+    };
+
+    const onWindowBlur = () => {
+      // Short micro-check avoids false fires from in-page element focus transitions
+      setTimeout(() => {
+        if (document.visibilityState === "hidden" || !document.hasFocus()) {
+          startAwayCheck();
+        }
+      }, 120);
+    };
+
+    const onWindowFocus = () => {
+      handleReturnCheck();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      if (awayGraceTimerRef.current) {
+        clearTimeout(awayGraceTimerRef.current);
+        awayGraceTimerRef.current = null;
+      }
+    };
+  }, [roomState.status, currentPlayer.forfeited, onReportTabViolation]);
+
+  // Show unmistakable warning modal when player receives Strike 1/2
+  useEffect(() => {
+    const strikes = currentPlayer.tabStrikes || 0;
+    if (strikes > prevMyStrikesRef.current && strikes === 1 && roomState.status === "active") {
+      playWordRejected();
+      setStrikeWarningOpen(true);
+    }
+    prevMyStrikesRef.current = strikes;
+  }, [currentPlayer.tabStrikes, roomState.status]);
 
   // Lock Arena height to mobile visualViewport
   useEffect(() => {
@@ -269,10 +374,13 @@ export function Arena({
       setWordInput("");
       setCaretPos(0);
       setEventBanner(null);
+      setSpeedBonusBanner(null);
+      setStrikeWarningOpen(false);
       setReactionsByPlayer({});
       setShowMatchMenu(false);
       setShowQuickChat(false);
       setConfirmQuitOpen(false);
+      prevMyStrikesRef.current = 0;
       lastTickTurnSecRef.current = null;
       lastTickMatchSecRef.current = null;
     }
@@ -281,6 +389,7 @@ export function Arena({
       setShowMatchMenu(false);
       setShowQuickChat(false);
       setConfirmQuitOpen(false);
+      setStrikeWarningOpen(false);
     }
     prevStatusRef.current = roomState.status;
   }, [roomState.status, stopTypingSignal]);
@@ -297,11 +406,21 @@ export function Arena({
     prevChainLenRef.current = roomState.wordChain.length;
   }, [roomState.wordChain.length, onClearRejectedReason, stopTypingSignal]);
 
-  // Sound on word accepted
+  // Sound + speed bonus toast on word accepted
   useEffect(() => {
     if (!lastAcceptedWord || lastAcceptedWord.id === lastAcceptedIdRef.current) return;
     lastAcceptedIdRef.current = lastAcceptedWord.id;
-    playWordAccepted(lastAcceptedWord.playerId === currentPlayer.id);
+    const isMine = lastAcceptedWord.playerId === currentPlayer.id;
+    playWordAccepted(isMine);
+
+    if (isMine && lastAcceptedWord.speedBonus > 0) {
+      setSpeedBonusBanner(`⚡ +${lastAcceptedWord.speedBonus} Speed Bonus!`);
+      if (speedBonusTimerRef.current) clearTimeout(speedBonusTimerRef.current);
+      speedBonusTimerRef.current = setTimeout(() => {
+        setSpeedBonusBanner(null);
+        speedBonusTimerRef.current = null;
+      }, 1800);
+    }
   }, [lastAcceptedWord, currentPlayer.id]);
 
   // Sound + vibrate on word rejected
@@ -346,14 +465,18 @@ export function Arena({
     if (
       ev.type === "turn_timeout" ||
       ev.type === "draw_declined" ||
-      ev.type === "player_left"
+      ev.type === "player_left" ||
+      ev.type === "tab_warning"
     ) {
       if (ev.type === "turn_timeout") {
         playTurnTimeout();
         stopTypingSignal();
+      } else if (ev.type === "tab_warning") {
+        playWordRejected();
+        stopTypingSignal();
       }
       setEventBanner(ev.message);
-      const timer = setTimeout(() => setEventBanner(null), 3500);
+      const timer = setTimeout(() => setEventBanner(null), 4000);
       return () => clearTimeout(timer);
     }
   }, [roomState.lastEvent, stopTypingSignal]);
@@ -544,13 +667,22 @@ export function Arena({
     ? roomState.lastWord[roomState.lastWord.length - 1]?.toUpperCase() || ""
     : "";
 
+  const speedBonusWindowActive =
+    roomState.status === "active" &&
+    isMyTurn &&
+    turnTimeLeft >= Math.max(1, maxTurnTime - 5);
+
   const inputPlaceholder =
     roomState.status !== "active"
       ? "Match finished!"
       : currentPlayer.forfeited
       ? "You exited this match"
       : isMyTurn
-      ? requiredLetter
+      ? speedBonusWindowActive
+        ? requiredLetter
+          ? `⚡ Quick! Start with ${requiredLetter} (+4 bonus)`
+          : "⚡ Quick! Any word (+4 bonus)"
+        : requiredLetter
         ? `Your turn! Start with ${requiredLetter}`
         : "Your turn! Type any word..."
       : `Waiting for ${activeTurnPlayer?.name || opponent?.name || "Opponent"}...`;
@@ -802,6 +934,14 @@ export function Arena({
                   ) : (
                     <span className="text-[9px] font-medium text-neutral-500">Wait</span>
                   )}
+                  {(p.tabStrikes || 0) > 0 && !p.forfeited && (
+                    <span
+                      title="App-switch warning strikes"
+                      className="rounded bg-rose-500/20 px-1 py-0.5 text-[8px] font-black text-rose-400"
+                    >
+                      ⚠️{p.tabStrikes}/2
+                    </span>
+                  )}
                 </div>
 
                 {reaction && (
@@ -861,6 +1001,12 @@ export function Arena({
         {eventBanner && (
           <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3 py-1 text-center text-[11px] font-bold text-black shadow-md">
             {eventBanner}
+          </div>
+        )}
+
+        {speedBonusBanner && (
+          <div className="sticky top-1 z-20 mx-auto max-w-xs rounded-full bg-emerald-500 px-3 py-1 text-center text-[11px] font-black text-black shadow-md animate-pop-in">
+            {speedBonusBanner}
           </div>
         )}
 
@@ -931,8 +1077,13 @@ export function Arena({
                       className="relative rounded-2xl bg-[#0284c7] px-3.5 py-1.5 text-left text-sm sm:text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95"
                     >
                       {entry.word}
-                      <span className="ml-1.5 text-[10px] font-bold text-sky-100/80">
+                      <span
+                        className={`ml-1.5 text-[10px] font-bold ${
+                          entry.speedBonus ? "text-amber-300" : "text-sky-100/80"
+                        }`}
+                      >
                         +{entry.score}
+                        {entry.speedBonus ? "⚡" : ""}
                       </span>
                       <span className="absolute -right-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-l-[7px] border-l-[#0284c7]" />
                     </button>
@@ -977,8 +1128,13 @@ export function Arena({
                     className={`relative rounded-2xl px-3.5 py-1.5 text-left text-sm sm:text-base font-semibold text-white shadow-sm break-words max-w-full transition active:scale-95 ${theme.bubbleBg}`}
                   >
                     {entry.word}
-                    <span className="ml-1.5 text-[10px] font-bold text-white/80">
+                    <span
+                      className={`ml-1.5 text-[10px] font-bold ${
+                        entry.speedBonus ? "text-amber-200" : "text-white/80"
+                      }`}
+                    >
                       +{entry.score}
+                      {entry.speedBonus ? "⚡" : ""}
                     </span>
                     <span
                       className={`absolute -left-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-r-[7px] ${theme.bubbleArrow}`}
@@ -1341,6 +1497,41 @@ export function Arena({
                 Exit Match
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* 6. STRIKE 1 APP-SWITCH ANTI-CHEAT WARNING MODAL */}
+      {strikeWarningOpen && (
+        <div
+          onPointerDown={(e) => e.preventDefault()}
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-xs rounded-2xl border border-rose-500/50 bg-neutral-900 p-4 text-center text-white shadow-2xl animate-pop-in">
+            <div className="text-3xl">⚠️</div>
+            <h3 className="mt-1.5 text-base font-black text-rose-400">
+              Strike 1 of 2 — Stay in Game!
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
+              You left the game screen during an active match. Switching apps or tabs{" "}
+              <strong className="text-white">one more time</strong> will automatically
+              forfeit the match.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setStrikeWarningOpen(false);
+                if (
+                  typeof window !== "undefined" &&
+                  window.matchMedia?.("(pointer: coarse)").matches
+                ) {
+                  document.documentElement.requestFullscreen?.().catch(() => {});
+                }
+                inputRef.current?.focus();
+              }}
+              className="mt-4 w-full rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white shadow-md transition active:scale-95 hover:bg-rose-500"
+            >
+              I Understand — Return to Match
+            </button>
           </div>
         </div>
       )}

@@ -28,6 +28,7 @@ export default function Home() {
     offerDraw,
     respondDraw,
     quitMatch,
+    reportTabViolation,
     leaveRoom,
     clearRejectedReason,
   } = useGameSocket();
@@ -66,6 +67,7 @@ export default function Home() {
         onOfferDraw={offerDraw}
         onRespondDraw={respondDraw}
         onQuitMatch={quitMatch}
+        onReportTabViolation={reportTabViolation}
         onClearRejectedReason={clearRejectedReason}
       />
 

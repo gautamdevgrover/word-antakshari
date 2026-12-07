@@ -315,8 +315,8 @@ export function Lobby({
 
           <div className="rounded-xl bg-amber-50 p-3 border border-amber-200 text-xs text-amber-900 leading-relaxed">
             💡 <strong>Game rules</strong>: {durationMinutes}-minute match •{" "}
-            {roomState.turnDurationSeconds}s per turn. Submit valid English words starting with
-            the last letter of the previous word. Highest score wins!
+            {roomState.turnDurationSeconds}s per turn. Submit within <strong>5s</strong> for{" "}
+            <strong>+4 Speed Bonus</strong>! Stay on the game screen (2 app switches = forfeit).
           </div>
         </section>
 
@@ -327,6 +327,12 @@ export function Lobby({
               <button
                 onClick={() => {
                   unlockAudio();
+                  if (
+                    typeof window !== "undefined" &&
+                    window.matchMedia?.("(pointer: coarse)").matches
+                  ) {
+                    document.documentElement.requestFullscreen?.().catch(() => {});
+                  }
                   onStartGame();
                 }}
                 type="button"

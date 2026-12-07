@@ -43,7 +43,8 @@ export function GameOverModal({
   const myScore = currentPlayer.score || 0;
   const oppScore = opponent?.score || 0;
   const isAgreedDraw = roomState.endReason === "draw_agreed";
-  const isForfeit = roomState.endReason === "forfeit";
+  const isCheatForfeit = roomState.endReason === "cheat_forfeit";
+  const isForfeit = roomState.endReason === "forfeit" || isCheatForfeit;
   const isWinner = !isAgreedDraw && winnerPlayer?.id === currentPlayer.id;
   const isTie = isAgreedDraw || winnerPlayer === null;
   const scoreDiff = Math.abs(myScore - oppScore);
@@ -87,12 +88,18 @@ export function GameOverModal({
       {isWinner && <ConfettiBurst />}
 
       <div className="relative z-10 w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl max-h-[92dvh] overflow-y-auto">
-        <div className="text-5xl">{isTie ? "🤝" : isWinner ? "🏆" : "😔"}</div>
+        <div className="text-5xl">
+          {isTie ? "🤝" : isWinner ? "🏆" : isCheatForfeit ? "🚫" : "😔"}
+        </div>
         <h2 className="mt-2.5 text-2xl font-black">
           {isAgreedDraw
             ? "Draw Agreed!"
             : isTie
             ? "It's a Tie!"
+            : isCheatForfeit && isWinner
+            ? "You Won! (Fair Play)"
+            : isCheatForfeit
+            ? "Disqualified!"
             : isForfeit && isWinner
             ? "You Won by Forfeit!"
             : isWinner
@@ -104,6 +111,10 @@ export function GameOverModal({
             ? isMultiPlayer
               ? `All players agreed to a draw!`
               : `Match ended in a mutual draw (${myScore}–${oppScore} pts)`
+            : isCheatForfeit && isWinner
+            ? `${opponent?.name || "Opponent"} disqualified (2/2 app switches)`
+            : isCheatForfeit
+            ? "You left the game screen twice (2/2 strikes)"
             : isForfeit && isWinner
             ? isMultiPlayer
               ? `Last active player standing — won by forfeit!`
@@ -147,7 +158,11 @@ export function GameOverModal({
                       </p>
                       <p className="text-[10px] text-neutral-400">
                         {pWords} {pWords === 1 ? "word" : "words"}
-                        {p.forfeited ? " • Exited" : ""}
+                        {p.forfeited
+                          ? (p.tabStrikes || 0) >= 2
+                            ? " • Disqualified"
+                            : " • Exited"
+                          : ""}
                       </p>
                     </div>
                   </div>

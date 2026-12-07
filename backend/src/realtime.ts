@@ -15,6 +15,7 @@ import {
   offerDraw,
   respondDraw,
   quitMatch,
+  reportTabViolation,
   handleDisconnect,
 } from "./lib/gameEngine.js";
 import type { RoomState } from "./lib/types.js";
@@ -192,6 +193,7 @@ export function attachRealtime(server: HttpServer) {
           io.to(result.room.roomCode).emit("word:accepted", {
             word: result.acceptedWord,
             score: result.score,
+            speedBonus: result.speedBonus,
             nextLetter: result.nextLetter,
             submittingPlayer: result.submittingPlayer,
           });
@@ -253,6 +255,25 @@ export function attachRealtime(server: HttpServer) {
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to exit match";
         socket.emit("game:error", { message });
+      }
+    });
+
+    socket.on("player:tab-violation", async ({ roomCode }: { roomCode: string }) => {
+      try {
+        if (typeof roomCode !== "string") return;
+        const result = await reportTabViolation(roomCode, socket.id, broadcastRoom);
+        if (result && result.counted) {
+          const violator = result.room.players.find((p) => p.socketId === socket.id);
+          if (violator) {
+            socket.to(result.room.roomCode).emit("player:typing", {
+              playerId: violator.id,
+              isTyping: false,
+            });
+          }
+          io.to(result.room.roomCode).emit("room:updated", result.room);
+        }
+      } catch (err) {
+        console.error("Error handling tab violation:", err);
       }
     });
 

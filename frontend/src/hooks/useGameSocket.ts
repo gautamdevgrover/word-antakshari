@@ -65,6 +65,7 @@ export function useGameSocket() {
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
     score: number;
+    speedBonus: number;
     nextLetter: string;
     playerId: string;
     playerName: string;
@@ -227,6 +228,7 @@ export function useGameSocket() {
       (data: {
         word: string;
         score: number;
+        speedBonus?: number;
         nextLetter: string;
         submittingPlayer: Player;
       }) => {
@@ -236,6 +238,7 @@ export function useGameSocket() {
         setLastAcceptedWord({
           word: data.word,
           score: data.score,
+          speedBonus: data.speedBonus || 0,
           nextLetter: data.nextLetter,
           playerId: data.submittingPlayer.id,
           playerName: data.submittingPlayer.name,
@@ -401,6 +404,11 @@ export function useGameSocket() {
     leaveRoom();
   }, [leaveRoom]);
 
+  const reportTabViolation = useCallback(() => {
+    if (!socketRef.current || !roomState) return;
+    socketRef.current.emit("player:tab-violation", { roomCode: roomState.roomCode });
+  }, [roomState]);
+
   const clearRejectedReason = useCallback(() => {
     setRejectedEvent(null);
   }, []);
@@ -427,6 +435,7 @@ export function useGameSocket() {
     offerDraw,
     respondDraw,
     quitMatch,
+    reportTabViolation,
     leaveRoom,
     clearRejectedReason,
   };

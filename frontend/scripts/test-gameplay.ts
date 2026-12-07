@@ -117,9 +117,10 @@ async function runGameplayTest() {
   const p2WordResult = await p2WordPromise;
 
   assert.equal(p2WordResult.word, "elephant");
-  assert.equal(p2WordResult.score, 10); // 8 letters + 2 bonus
+  assert.equal(p2WordResult.score, 14); // 8 letters + 2 long bonus + 4 speed bonus (<5s)
+  assert.equal(p2WordResult.speedBonus, 4);
   assert.equal(p2WordResult.nextLetter, "t");
-  console.log(`PASS: "elephant" accepted (+10 pts with bonus). Next letter: "t".`);
+  console.log(`PASS: "elephant" accepted (+14 pts with length & 5s speed bonus). Next letter: "t".`);
 
   // Step 8: P1 submits "tree" (starts with 't', valid word, ends with 'e')
   const p1TreePromise = waitForWord(socket1, "tree");
@@ -281,10 +282,27 @@ async function runGameplayTest() {
   assert.equal(afterCQuit.status, "active");
   assert.equal(afterCQuit.players.find((p: any) => p.id === pC.id)?.forfeited, true);
 
+  // Strike 1 on A (whose turn it is) -> turn skips cleanly to B
+  const strike1Promise = new Promise<any>((r) => sB.once("room:updated", r));
+  sA.emit("player:tab-violation", { roomCode: room3.roomCode });
+  const afterStrike1 = await strike1Promise;
+  assert.equal(afterStrike1.status, "active");
+  assert.equal(afterStrike1.players.find((p: any) => p.id === pA.id)?.tabStrikes, 1);
+  assert.equal(afterStrike1.currentTurnPlayerId, pB.id);
+
+  // Wait past 2.5s dedupe, then Strike 2 on A -> cheat_forfeit win to B
+  await new Promise((r) => setTimeout(r, 2600));
+  const strike2Promise = new Promise<any>((r) => sB.once("room:updated", r));
+  sA.emit("player:tab-violation", { roomCode: room3.roomCode });
+  const afterStrike2 = await strike2Promise;
+  assert.equal(afterStrike2.status, "game_over");
+  assert.equal(afterStrike2.endReason, "cheat_forfeit");
+  assert.equal(afterStrike2.winnerId, pB.id);
+
   sA.disconnect();
   sB.disconnect();
   sC.disconnect();
-  console.log("PASS: 3-player turn rotation & continue-on-quit verified.");
+  console.log("PASS: 3-player rotation, continue-on-quit, and 2-strike tab cheat forfeit verified.");
 
   console.log("=== ALL MULTIPLAYER GAMEPLAY INTEGRATION TESTS PASSED! ===");
 }
