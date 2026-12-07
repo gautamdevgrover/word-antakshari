@@ -155,6 +155,7 @@ export function Arena({
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [pasteBlockedMsg, setPasteBlockedMsg] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [viewportTop, setViewportTop] = useState<number>(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const chatContainerRef = useRef<HTMLElement>(null);
@@ -229,9 +230,9 @@ export function Arena({
     }
   }, [onTypingChange]);
 
-  const notifyPasteBlocked = useCallback(() => {
+  const notifyPasteBlocked = useCallback((customMsg?: string) => {
     playWordRejected();
-    setPasteBlockedMsg("Copy-paste is disabled! Type your word.");
+    setPasteBlockedMsg(customMsg || "Copy-paste & auto-complete disabled! Type letter by letter.");
     if (pasteBlockedTimerRef.current) clearTimeout(pasteBlockedTimerRef.current);
     pasteBlockedTimerRef.current = setTimeout(() => {
       setPasteBlockedMsg(null);
@@ -345,13 +346,18 @@ export function Arena({
     prevMyStrikesRef.current = strikes;
   }, [currentPlayer.tabStrikes, roomState.status]);
 
-  // Lock Arena height to mobile visualViewport
+  // Lock Arena height and top offset to mobile visualViewport (and exit fullscreen so keyboard resize works)
   useEffect(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+
     const vv = window.visualViewport;
     if (!vv) return;
 
     const syncViewport = () => {
       setViewportHeight(vv.height);
+      setViewportTop(vv.offsetTop || 0);
       if (window.scrollY !== 0 || window.scrollX !== 0) {
         window.scrollTo(0, 0);
       }
@@ -568,7 +574,8 @@ export function Arena({
     if (
       inputType.startsWith("insertFromPaste") ||
       inputType.startsWith("insertFromDrop") ||
-      inputType.startsWith("insertFromYank")
+      inputType.startsWith("insertFromYank") ||
+      inputType === "insertReplacementText"
     ) {
       e.target.value = wordInput;
       notifyPasteBlocked();
@@ -580,7 +587,7 @@ export function Arena({
     const sanitizedBeforeCaret = raw.slice(0, rawCaret).replace(/[^a-zA-Z]/g, "");
     const sanitized = raw.replace(/[^a-zA-Z]/g, "").toLowerCase();
 
-    // Reject multi-character bursts (e.g. Gboard clipboard chips / OS autofill / paste bypass)
+    // Reject multi-character bursts (e.g. Gboard suggestion pills, swipe words, or clipboard paste)
     if (sanitized.length - wordInput.length > 1) {
       e.target.value = wordInput;
       notifyPasteBlocked();
@@ -723,8 +730,9 @@ export function Arena({
         e.preventDefault();
         notifyPasteBlocked();
       }}
-      className="fixed inset-x-0 top-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
+      className="fixed inset-x-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
       style={{
+        top: `${viewportTop}px`,
         height: viewportHeight ? `${viewportHeight}px` : "100dvh",
         WebkitUserSelect: "none",
         userSelect: "none",
@@ -1301,8 +1309,9 @@ export function Arena({
 
             <input
               ref={inputRef}
-              type="password"
-              name="word_chain_entry"
+              type="text"
+              inputMode="text"
+              name={`word_entry_${roomState.roomCode}`}
               value={wordInput}
               onFocus={() => {
                 unlockAudio();
@@ -1318,7 +1327,8 @@ export function Arena({
                 if (
                   inputType.startsWith("insertFromPaste") ||
                   inputType.startsWith("insertFromDrop") ||
-                  inputType.startsWith("insertFromYank")
+                  inputType.startsWith("insertFromYank") ||
+                  inputType === "insertReplacementText"
                 ) {
                   e.preventDefault();
                   notifyPasteBlocked();
@@ -1520,12 +1530,6 @@ export function Arena({
               type="button"
               onClick={() => {
                 setStrikeWarningOpen(false);
-                if (
-                  typeof window !== "undefined" &&
-                  window.matchMedia?.("(pointer: coarse)").matches
-                ) {
-                  document.documentElement.requestFullscreen?.().catch(() => {});
-                }
                 inputRef.current?.focus();
               }}
               className="mt-4 w-full rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white shadow-md transition active:scale-95 hover:bg-rose-500"

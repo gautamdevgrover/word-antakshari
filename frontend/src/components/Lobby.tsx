@@ -361,12 +361,6 @@ export function Lobby({
               <button
                 onClick={() => {
                   unlockAudio();
-                  if (
-                    typeof window !== "undefined" &&
-                    window.matchMedia?.("(pointer: coarse)").matches
-                  ) {
-                    document.documentElement.requestFullscreen?.().catch(() => {});
-                  }
                   onStartGame();
                 }}
                 type="button"
