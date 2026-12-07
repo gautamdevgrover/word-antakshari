@@ -43,11 +43,11 @@ async function runGameplayTest() {
   console.log("PASS: Both player sockets connected to server via WebSocket through Nginx.");
 
   // Step 1: P1 creates room (3-minute match)
-  const createPromise = new Promise<{ room: any; player: any }>((resolve) => {
+  const createPromise = new Promise<{ room: any; player: any; reconnectToken?: string }>((resolve) => {
     socket1.once("room:created", resolve);
   });
   socket1.emit("room:create", { playerName: "Player1", matchDurationSeconds: 180 });
-  const { room: createdRoom, player: player1 } = await createPromise;
+  const { room: createdRoom, player: player1, reconnectToken: p1Token } = await createPromise;
 
   assert.ok(createdRoom.roomCode, "Room code should exist");
   assert.equal(createdRoom.roomCode.length, 5, "Room code should be 5 characters");
@@ -157,7 +157,7 @@ async function runGameplayTest() {
   assert.equal(typingEvt.isTyping, true);
   console.log("PASS: Real-time typing indicator delivered to opponent.");
 
-  // Step 12: P1 disconnects and reconnects via room:rejoin
+  // Step 12: P1 disconnects and reconnects securely via room:rejoin + reconnectToken
   socket1.disconnect();
   const socket1Rejoined = io(base, {
     transports: ["websocket"],
@@ -171,6 +171,7 @@ async function runGameplayTest() {
   socket1Rejoined.emit("room:rejoin", {
     roomCode: createdRoom.roomCode,
     playerId: player1.id,
+    reconnectToken: p1Token,
   });
   const { room: rejoinedRoom, player: rejoinedPlayer1 } = await rejoinPromise;
   assert.equal(rejoinedPlayer1.id, player1.id);

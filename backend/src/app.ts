@@ -1,13 +1,21 @@
 import dns from "node:dns";
 import express from "express";
 import { prisma, redis } from "./lib/services.js";
+import { authRouter } from "./routes/auth.js";
+import { friendsRouter } from "./routes/friends.js";
+import { usersRouter } from "./routes/users.js";
 
 // Prefer IPv4 first inside Docker containers without IPv6 routing
 dns.setDefaultResultOrder("ipv4first");
 
 export const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "16kb" }));
+
+app.use("/auth", authRouter);
+app.use("/users", usersRouter);
+app.use("/friends", friendsRouter);
 
 app.get("/health/live", (_req, res) => {
   res.json({ status: "ok", service: "backend" });

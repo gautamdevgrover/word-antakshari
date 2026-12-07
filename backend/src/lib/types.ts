@@ -6,6 +6,8 @@ export type MaxPlayersOption = 2 | 3 | 4;
 export interface Player {
   id: string;
   name: string;
+  userId?: string | null;
+  username?: string | null;
   socketId: string;
   score: number;
   roundsWon: number;
@@ -13,6 +15,23 @@ export interface Player {
   forfeited?: boolean;
   tabStrikes?: number;
   lastStrikeAt?: number;
+}
+
+export interface PublicUserProfile {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  wins: number;
+  losses: number;
+  draws: number;
+  matchesPlayed: number;
+  totalScore: number;
+  bestMatchScore: number;
+  longestWord: string | null;
+  currentStreak: number;
+  bestStreak: number;
+  createdAt?: string;
 }
 
 export interface WordEntry {

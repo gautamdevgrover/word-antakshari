@@ -7,6 +7,7 @@ import type {
   MatchDurationSeconds,
   MaxPlayersOption,
   Player,
+  RoomInvitePayload,
   RoomState,
 } from "../types/game";
 
@@ -15,12 +16,16 @@ const SESSION_KEY = "word_antakshari_session";
 interface SavedSession {
   roomCode: string;
   playerId: string;
+  reconnectToken?: string;
 }
 
-function saveSession(roomCode: string, playerId: string): void {
+function saveSession(roomCode: string, playerId: string, reconnectToken?: string): void {
   if (typeof window === "undefined") return;
   try {
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ roomCode, playerId }));
+    sessionStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ roomCode, playerId, ...(reconnectToken ? { reconnectToken } : {}) })
+    );
   } catch {
     // Ignore storage errors
   }
@@ -33,7 +38,11 @@ function readSession(): SavedSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedSession>;
     if (parsed.roomCode && parsed.playerId) {
-      return { roomCode: parsed.roomCode, playerId: parsed.playerId };
+      return {
+        roomCode: parsed.roomCode,
+        playerId: parsed.playerId,
+        ...(parsed.reconnectToken ? { reconnectToken: parsed.reconnectToken } : {}),
+      };
     }
   } catch {
     // Ignore parse errors
@@ -50,9 +59,11 @@ function clearSession(): void {
   }
 }
 
-export function useGameSocket() {
+export function useGameSocket(onMatchEnded?: () => void) {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
+  const onMatchEndedRef = useRef(onMatchEnded);
+  onMatchEndedRef.current = onMatchEnded;
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const [isConnected, setIsConnected] = useState(false);
@@ -60,6 +71,7 @@ export function useGameSocket() {
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
+  const [incomingInvite, setIncomingInvite] = useState<RoomInvitePayload | null>(null);
   const [typingPlayerIds, setTypingPlayerIds] = useState<Record<string, boolean>>({});
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
@@ -121,6 +133,7 @@ export function useGameSocket() {
           socket.emit("room:rejoin", {
             roomCode: saved.roomCode,
             playerId: saved.playerId,
+            reconnectToken: saved.reconnectToken,
           });
         }
       }
@@ -136,27 +149,51 @@ export function useGameSocket() {
       setErrorMessage("Could not connect to game server. Retrying...");
     });
 
-    socket.on("room:created", ({ room, player }: { room: RoomState; player: Player }) => {
-      currentPlayerIdRef.current = player.id;
-      saveSession(room.roomCode, player.id);
-      setRoomState(room);
-      setCurrentPlayer(player);
-      setLatestChatMessage(null);
-      clearOpponentTyping();
-      setErrorMessage(null);
-      setRejectedEvent(null);
-    });
+    socket.on(
+      "room:created",
+      ({
+        room,
+        player,
+        reconnectToken,
+      }: {
+        room: RoomState;
+        player: Player;
+        reconnectToken?: string;
+      }) => {
+        currentPlayerIdRef.current = player.id;
+        saveSession(room.roomCode, player.id, reconnectToken);
+        setRoomState(room);
+        setCurrentPlayer(player);
+        setIncomingInvite(null);
+        setLatestChatMessage(null);
+        clearOpponentTyping();
+        setErrorMessage(null);
+        setRejectedEvent(null);
+      }
+    );
 
-    socket.on("room:joined", ({ room, player }: { room: RoomState; player: Player }) => {
-      currentPlayerIdRef.current = player.id;
-      saveSession(room.roomCode, player.id);
-      setRoomState(room);
-      setCurrentPlayer(player);
-      setLatestChatMessage(null);
-      clearOpponentTyping();
-      setErrorMessage(null);
-      setRejectedEvent(null);
-    });
+    socket.on(
+      "room:joined",
+      ({
+        room,
+        player,
+        reconnectToken,
+      }: {
+        room: RoomState;
+        player: Player;
+        reconnectToken?: string;
+      }) => {
+        currentPlayerIdRef.current = player.id;
+        saveSession(room.roomCode, player.id, reconnectToken ?? readSession()?.reconnectToken);
+        setRoomState(room);
+        setCurrentPlayer(player);
+        setIncomingInvite(null);
+        setLatestChatMessage(null);
+        clearOpponentTyping();
+        setErrorMessage(null);
+        setRejectedEvent(null);
+      }
+    );
 
     socket.on("room:rejoin-failed", () => {
       clearSession();
@@ -165,10 +202,17 @@ export function useGameSocket() {
       setCurrentPlayer(null);
     });
 
+    socket.on("invite:received", (invite: RoomInvitePayload) => {
+      setIncomingInvite(invite);
+    });
+
     socket.on("room:updated", (room: RoomState) => {
       setRoomState((prevRoom) => {
         if (prevRoom?.status === "game_over" && room.status === "active") {
           setLatestChatMessage(null);
+        }
+        if (prevRoom?.status !== "game_over" && room.status === "game_over") {
+          onMatchEndedRef.current?.();
         }
         if (
           prevRoom?.currentTurnPlayerId !== room.currentTurnPlayerId ||
@@ -409,6 +453,28 @@ export function useGameSocket() {
     socketRef.current.emit("player:tab-violation", { roomCode: roomState.roomCode });
   }, [roomState]);
 
+  const sendInvite = useCallback(
+    (targetUserId: string) => {
+      if (!socketRef.current || !roomState) return;
+      socketRef.current.emit("invite:send", {
+        targetUserId,
+        roomCode: roomState.roomCode,
+      });
+    },
+    [roomState]
+  );
+
+  const dismissInvite = useCallback(() => {
+    setIncomingInvite(null);
+  }, []);
+
+  const reconnectSocket = useCallback(() => {
+    const s = socketRef.current;
+    if (!s) return;
+    s.disconnect();
+    s.connect();
+  }, []);
+
   const clearRejectedReason = useCallback(() => {
     setRejectedEvent(null);
   }, []);
@@ -422,6 +488,7 @@ export function useGameSocket() {
     rejectedId: rejectedEvent?.id ?? null,
     lastAcceptedWord,
     latestChatMessage,
+    incomingInvite,
     typingPlayerIds,
     createRoom,
     updateMatchDuration,
@@ -436,6 +503,9 @@ export function useGameSocket() {
     respondDraw,
     quitMatch,
     reportTabViolation,
+    sendInvite,
+    dismissInvite,
+    reconnectSocket,
     leaveRoom,
     clearRejectedReason,
   };

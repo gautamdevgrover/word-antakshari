@@ -8,18 +8,94 @@ datasource db {
   provider = "postgresql"
 }
 
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+}
+
+model User {
+  id             String    @id @default(uuid())
+  username       String    @unique
+  displayName    String
+  passwordHash   String
+  avatarColor    String    @default("emerald")
+  wins           Int       @default(0)
+  losses         Int       @default(0)
+  draws          Int       @default(0)
+  matchesPlayed  Int       @default(0)
+  totalScore     Int       @default(0)
+  bestMatchScore Int       @default(0)
+  longestWord    String?
+  currentStreak  Int       @default(0)
+  bestStreak     Int       @default(0)
+  lastSeenAt     DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+
+  sessions         Session[]
+  sentRequests     Friendship[]       @relation("FriendshipRequester")
+  receivedRequests Friendship[]       @relation("FriendshipAddressee")
+  participations   MatchParticipant[]
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Friendship {
+  id          String           @id @default(uuid())
+  requesterId String
+  addresseeId String
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
+}
+
 model Match {
-  id           String       @id @default(uuid())
-  roomCode     String
-  player1Name  String
-  player2Name  String
-  player1Score Int
-  player2Score Int
-  winnerName   String
-  roundsPlayed Int
-  totalWords   Int
-  createdAt    DateTime     @default(now())
-  rounds       MatchRound[]
+  id              String             @id @default(uuid())
+  roomCode        String
+  player1Name     String
+  player2Name     String
+  player1Score    Int
+  player2Score    Int
+  winnerName      String
+  roundsPlayed    Int
+  totalWords      Int
+  durationSeconds Int                @default(300)
+  endReason       String?
+  wordsJson       Json?
+  createdAt       DateTime           @default(now())
+  rounds          MatchRound[]
+  participants    MatchParticipant[]
+}
+
+model MatchParticipant {
+  id         String  @id @default(uuid())
+  matchId    String
+  userId     String?
+  playerName String
+  seatOrder  Int
+  score      Int
+  wordsCount Int     @default(0)
+  isWinner   Boolean @default(false)
+  forfeited  Boolean @default(false)
+  tabStrikes Int     @default(0)
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, matchId])
 }
 
 model MatchRound {

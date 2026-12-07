@@ -8,6 +8,8 @@ import {
   clearUsedWords,
   associateSocket,
   getSocketAssociation,
+  savePlayerReconnectToken,
+  verifyPlayerReconnectToken,
 } from "./gameState.js";
 import { persistMatchResult } from "./matchPersistence.js";
 import type {
@@ -31,9 +33,11 @@ const SPEED_BONUS_POINTS = 4;
 const MAX_TAB_STRIKES = 2;
 const TAB_STRIKE_DEDUPE_MS = 2500;
 const TAB_OFFTURN_PENALTY = 3;
+const MAX_WRONG_ATTEMPTS_PER_TURN = 6;
 
 const turnTimers = new Map<string, NodeJS.Timeout>();
 const matchTimers = new Map<string, NodeJS.Timeout>();
+const wrongAttemptsByTurn = new Map<string, number>();
 
 export function normalizeMatchDuration(seconds?: number): MatchDurationSeconds {
   if (typeof seconds === "number" && ALLOWED_MATCH_DURATIONS.has(seconds)) {
@@ -98,21 +102,31 @@ export function generateRoomCode(): string {
   return code;
 }
 
+export interface RoomAuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
 export async function createRoom(
   playerName: string,
   socketId: string,
   matchDurationSeconds?: number,
-  maxPlayers?: number
-): Promise<{ room: RoomState; player: Player }> {
+  maxPlayers?: number,
+  authUser?: RoomAuthUser | null
+): Promise<{ room: RoomState; player: Player; reconnectToken: string }> {
   const roomCode = generateRoomCode();
   const playerId = randomUUID();
-  const cleanName = playerName.trim() || "Player 1";
+  const reconnectToken = randomUUID();
+  const cleanName = playerName.trim() || authUser?.displayName || "Player 1";
   const matchDuration = normalizeMatchDuration(matchDurationSeconds);
   const normalizedMaxPlayers = normalizeMaxPlayers(maxPlayers);
 
   const hostPlayer: Player = {
     id: playerId,
     name: cleanName,
+    userId: authUser?.id || null,
+    username: authUser?.username || null,
     socketId,
     score: 0,
     roundsWon: 0,
@@ -147,9 +161,12 @@ export async function createRoom(
   };
 
   await saveRoomState(room);
-  await associateSocket(socketId, roomCode, playerId);
+  await Promise.all([
+    associateSocket(socketId, roomCode, playerId),
+    savePlayerReconnectToken(roomCode, playerId, reconnectToken),
+  ]);
 
-  return { room, player: hostPlayer };
+  return { room, player: hostPlayer, reconnectToken };
 }
 
 export async function updateMaxPlayers(
@@ -212,8 +229,9 @@ export async function updateMatchDuration(
 export async function joinRoom(
   roomCode: string,
   playerName: string,
-  socketId: string
-): Promise<{ room: RoomState; player: Player }> {
+  socketId: string,
+  authUser?: RoomAuthUser | null
+): Promise<{ room: RoomState; player: Player; reconnectToken: string }> {
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
 
@@ -221,20 +239,27 @@ export async function joinRoom(
     throw new Error(`Room "${code}" not found.`);
   }
 
-  const cleanName = playerName.trim() || "Player 2";
+  const cleanName = playerName.trim() || authUser?.displayName || "Player 2";
 
-  // Check if a disconnected player is re-joining
-  const existingPlayer = room.players.find(
-    (p) => p.name.toLowerCase() === cleanName.toLowerCase()
-  );
+  // Check if same authenticated user or disconnected player name is re-joining
+  const existingByUser = authUser
+    ? room.players.find((p) => p.userId && p.userId === authUser.id)
+    : undefined;
+  const existingPlayer =
+    existingByUser ||
+    room.players.find((p) => p.name.toLowerCase() === cleanName.toLowerCase());
 
   if (existingPlayer) {
-    if (!existingPlayer.connected) {
+    if (!existingPlayer.connected || existingByUser) {
+      const reconnectToken = randomUUID();
       existingPlayer.socketId = socketId;
       existingPlayer.connected = true;
       await saveRoomState(room);
-      await associateSocket(socketId, code, existingPlayer.id);
-      return { room, player: existingPlayer };
+      await Promise.all([
+        associateSocket(socketId, code, existingPlayer.id),
+        savePlayerReconnectToken(code, existingPlayer.id, reconnectToken),
+      ]);
+      return { room, player: existingPlayer, reconnectToken };
     }
     throw new Error(`Name "${cleanName}" is already taken in this room. Please use another name.`);
   }
@@ -248,9 +273,13 @@ export async function joinRoom(
     throw new Error(`This room is already full (${maxPlayers} players maximum).`);
   }
 
+  const newPlayerId = randomUUID();
+  const reconnectToken = randomUUID();
   const newPlayer: Player = {
-    id: randomUUID(),
+    id: newPlayerId,
     name: cleanName,
+    userId: authUser?.id || null,
+    username: authUser?.username || null,
     socketId,
     score: 0,
     roundsWon: 0,
@@ -261,15 +290,20 @@ export async function joinRoom(
 
   room.players.push(newPlayer);
   await saveRoomState(room);
-  await associateSocket(socketId, code, newPlayer.id);
+  await Promise.all([
+    associateSocket(socketId, code, newPlayer.id),
+    savePlayerReconnectToken(code, newPlayer.id, reconnectToken),
+  ]);
 
-  return { room, player: newPlayer };
+  return { room, player: newPlayer, reconnectToken };
 }
 
 export async function rejoinRoom(
   roomCode: string,
   playerId: string,
-  socketId: string
+  reconnectToken: string,
+  socketId: string,
+  authUser?: RoomAuthUser | null
 ): Promise<{ room: RoomState; player: Player } | null> {
   if (!roomCode || !playerId) return null;
   const code = roomCode.trim().toUpperCase();
@@ -278,6 +312,12 @@ export async function rejoinRoom(
 
   const player = room.players.find((p) => p.id === playerId);
   if (!player) return null;
+
+  const tokenValid = await verifyPlayerReconnectToken(code, playerId, reconnectToken);
+  const authMatches = Boolean(authUser && player.userId && player.userId === authUser.id);
+  if (!tokenValid && !authMatches) {
+    return null;
+  }
 
   player.socketId = socketId;
   player.connected = true;
@@ -368,7 +408,7 @@ function awardOtherPlayersBonus(
 
 export async function startMatch(
   roomCode: string,
-  _socketId: string,
+  socketId: string,
   onRoomUpdated: (room: RoomState) => void
 ): Promise<RoomState> {
   const code = roomCode.trim().toUpperCase();
@@ -376,6 +416,14 @@ export async function startMatch(
 
   if (!room) {
     throw new Error(`Room "${code}" not found.`);
+  }
+  if (room.status !== "waiting") {
+    throw new Error("Match has already started.");
+  }
+
+  const requester = room.players.find((p) => p.socketId === socketId);
+  if (!requester || requester.id !== room.hostId) {
+    throw new Error("Only the host can start the match.");
   }
 
   if (room.players.length < 2) {
@@ -437,13 +485,21 @@ export async function submitWord(
     throw new Error("Time expired before your submission reached the server!");
   }
 
+  const turnAttemptKey = `${code}:${room.turnStartedAt || 0}:${player.id}`;
+  const wrongCount = wrongAttemptsByTurn.get(turnAttemptKey) || 0;
+  if (wrongCount >= MAX_WRONG_ATTEMPTS_PER_TURN) {
+    throw new Error("Too many wrong guesses this turn! Wait for the next turn.");
+  }
+
   const usedWords = await getUsedWords(code);
   const validation = validateWord(rawWord, room.requiredLetter, usedWords);
 
   if (!validation.valid) {
+    wrongAttemptsByTurn.set(turnAttemptKey, wrongCount + 1);
     throw new Error(validation.error || "Invalid word.");
   }
 
+  wrongAttemptsByTurn.delete(turnAttemptKey);
   clearTurnTimer(code);
 
   const acceptedWord = validation.word!;
@@ -889,11 +945,20 @@ export async function reportTabViolation(
 
 export async function restartMatch(
   roomCode: string,
+  socketId: string,
   onRoomUpdated: (room: RoomState) => void
 ): Promise<RoomState> {
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
   if (!room) throw new Error(`Room "${code}" not found.`);
+  if (room.status !== "game_over") {
+    throw new Error("Can only start a rematch after the match finishes.");
+  }
+
+  const requester = room.players.find((p) => p.socketId === socketId);
+  if (!requester) {
+    throw new Error("Only players in this room can start a rematch.");
+  }
 
   clearAllRoomTimers(code);
   await clearUsedWords(code);

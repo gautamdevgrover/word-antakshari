@@ -2,13 +2,21 @@
 
 import { useState, useEffect } from "react";
 import { unlockAudio } from "../lib/sound";
-import type { MatchDurationSeconds, MaxPlayersOption, Player, RoomState } from "../types/game";
+import type {
+  MatchDurationSeconds,
+  MaxPlayersOption,
+  Player,
+  PublicUserProfile,
+  RoomState,
+} from "../types/game";
 
 interface LobbyProps {
   roomState: RoomState | null;
   currentPlayer: Player | null;
   isConnected: boolean;
   errorMessage: string | null;
+  authUser: PublicUserProfile | null;
+  pendingFriendRequests?: number;
   onCreateRoom: (
     playerName: string,
     matchDurationSeconds: MatchDurationSeconds,
@@ -19,6 +27,9 @@ interface LobbyProps {
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
+  onOpenAuth: () => void;
+  onOpenProfile: () => void;
+  onOpenFriends: (tab?: "friends" | "requests" | "search" | "leaderboard") => void;
 }
 
 const DURATION_OPTIONS: { seconds: MatchDurationSeconds; label: string; tag: string }[] = [
@@ -45,12 +56,17 @@ export function Lobby({
   currentPlayer,
   isConnected,
   errorMessage,
+  authUser,
+  pendingFriendRequests = 0,
   onCreateRoom,
   onUpdateDuration,
   onUpdateMaxPlayers,
   onJoinRoom,
   onStartGame,
   onLeaveRoom,
+  onOpenAuth,
+  onOpenProfile,
+  onOpenFriends,
 }: LobbyProps) {
   const [playerName, setPlayerName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState("");
@@ -61,6 +77,13 @@ export function Lobby({
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
   >(null);
+
+  useEffect(() => {
+    if (authUser?.displayName) {
+      setPlayerName(authUser.displayName);
+      localStorage.setItem("word_antakshari_name", authUser.displayName);
+    }
+  }, [authUser]);
 
   useEffect(() => {
     const saved = localStorage.getItem("word_antakshari_name");
@@ -164,11 +187,11 @@ export function Lobby({
             </span>
           </div>
 
-          <div className="mt-4 flex justify-center gap-3">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button
               onClick={handleCopyLink}
               type="button"
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition active:scale-95"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
@@ -178,8 +201,19 @@ export function Lobby({
                   d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
                 />
               </svg>
-              {copied ? "Link Copied!" : "Invite Friend / Share Link"}
+              {copied ? "Link Copied!" : "Share Link"}
             </button>
+
+            {authUser && (
+              <button
+                onClick={() => onOpenFriends("friends")}
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-800/30 bg-white px-3.5 py-2 text-xs font-bold text-emerald-900 shadow-sm transition active:scale-95 hover:bg-emerald-50"
+              >
+                <span>👋</span>
+                <span>Invite Friend</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -367,7 +401,59 @@ export function Lobby({
 
   // Lobby Home Screen
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-8">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-6">
+      {/* Top Account & Social Bar */}
+      <div className="mb-4 flex items-center justify-between gap-2">
+        {authUser ? (
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="flex items-center gap-2 rounded-full border border-emerald-900/20 bg-white px-3 py-1.5 text-xs font-bold text-emerald-950 shadow-xs transition active:scale-95"
+          >
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-black text-white">
+              {authUser.displayName.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="truncate max-w-[110px]">@{authUser.username}</span>
+            <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] text-emerald-800">
+              {authUser.wins}W
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition active:scale-95 hover:bg-emerald-800"
+          >
+            <span>🔐</span>
+            <span>Sign In / Save Stats</span>
+          </button>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          {authUser && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-full border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-900 shadow-xs transition active:scale-95"
+            >
+              📊 History
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenFriends(authUser ? "friends" : "leaderboard")}
+            className="relative rounded-full border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-900 shadow-xs transition active:scale-95"
+          >
+            {authUser ? "👥 Friends" : "🏆 Ranks"}
+            {pendingFriendRequests > 0 && (
+              <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                {pendingFriendRequests}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
       <header>
         <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100/80 px-3 py-1 text-xs font-bold tracking-widest text-emerald-900 uppercase">
           <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse"></span>

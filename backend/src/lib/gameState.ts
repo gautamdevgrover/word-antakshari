@@ -15,6 +15,10 @@ function socketKey(socketId: string): string {
   return `socket:${socketId}`;
 }
 
+function tokenKey(roomCode: string, playerId: string): string {
+  return `room:${roomCode.toUpperCase()}:token:${playerId}`;
+}
+
 export async function saveRoomState(room: RoomState): Promise<void> {
   const key = roomKey(room.roomCode);
   await redis.set(key, JSON.stringify(room), { EX: ROOM_TTL_SECONDS });
@@ -76,4 +80,22 @@ export async function getSocketAssociation(
 
 export async function removeSocketAssociation(socketId: string): Promise<void> {
   await redis.del(socketKey(socketId));
+}
+
+export async function savePlayerReconnectToken(
+  roomCode: string,
+  playerId: string,
+  token: string
+): Promise<void> {
+  await redis.set(tokenKey(roomCode, playerId), token, { EX: ROOM_TTL_SECONDS });
+}
+
+export async function verifyPlayerReconnectToken(
+  roomCode: string,
+  playerId: string,
+  token: string
+): Promise<boolean> {
+  if (!token) return false;
+  const saved = await redis.get(tokenKey(roomCode, playerId));
+  return Boolean(saved && saved === token);
 }

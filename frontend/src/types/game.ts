@@ -6,6 +6,8 @@ export type MaxPlayersOption = 2 | 3 | 4;
 export interface Player {
   id: string;
   name: string;
+  userId?: string | null;
+  username?: string | null;
   socketId: string;
   score: number;
   roundsWon: number;
@@ -13,6 +15,95 @@ export interface Player {
   forfeited?: boolean;
   tabStrikes?: number;
   lastStrikeAt?: number;
+}
+
+export interface PublicUserProfile {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  wins: number;
+  losses: number;
+  draws: number;
+  matchesPlayed: number;
+  totalScore: number;
+  bestMatchScore: number;
+  longestWord: string | null;
+  currentStreak: number;
+  bestStreak: number;
+  createdAt?: string;
+}
+
+export interface FriendSummary {
+  friendshipId: string;
+  id: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  wins: number;
+  matchesPlayed: number;
+  bestStreak: number;
+  online: boolean;
+  roomCode: string | null;
+}
+
+export interface FriendRequestItem {
+  friendshipId: string;
+  createdAt: string;
+  user: {
+    id: string;
+    username: string;
+    displayName: string;
+    avatarColor: string;
+    wins: number;
+    matchesPlayed: number;
+  };
+}
+
+export interface SearchUserResult {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  wins: number;
+  matchesPlayed: number;
+  relation: "none" | "friends" | "outgoing" | "incoming";
+  friendshipId: string | null;
+}
+
+export interface MatchHistoryItem {
+  id: string;
+  roomCode: string;
+  winnerName: string;
+  durationSeconds: number;
+  endReason: string | null;
+  totalWords: number;
+  createdAt: string;
+  participants: Array<{
+    userId: string | null;
+    playerName: string;
+    seatOrder: number;
+    score: number;
+    wordsCount: number;
+    isWinner: boolean;
+    forfeited: boolean;
+    tabStrikes: number;
+  }>;
+  words: WordEntry[];
+}
+
+export interface RoomInvitePayload {
+  inviteId: string;
+  roomCode: string;
+  maxPlayers: MaxPlayersOption;
+  matchDurationSeconds: number;
+  fromUser: {
+    id: string;
+    username: string;
+    displayName: string;
+    avatarColor: string;
+  };
+  timestamp: number;
 }
 
 export interface WordEntry {

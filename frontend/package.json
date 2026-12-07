@@ -8,7 +8,8 @@
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "next typegen && tsc --noEmit",
     "verify:stack": "node --experimental-strip-types scripts/verify-stack.ts",
-    "test:gameplay": "node --experimental-strip-types scripts/test-gameplay.ts"
+    "test:gameplay": "node --experimental-strip-types scripts/test-gameplay.ts",
+    "test:accounts": "node --experimental-strip-types scripts/test-accounts.ts"
   },
   "dependencies": {
     "next": "16.3.4",

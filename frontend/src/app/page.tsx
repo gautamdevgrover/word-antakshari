@@ -1,11 +1,31 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "../hooks/useAuth";
 import { useGameSocket } from "../hooks/useGameSocket";
 import { Lobby } from "../components/Lobby";
 import { Arena } from "../components/Arena";
 import { GameOverModal } from "../components/GameOverModal";
+import { AuthModal } from "../components/AuthModal";
+import { ProfileModal } from "../components/ProfileModal";
+import { FriendsModal } from "../components/FriendsModal";
 
 export default function Home() {
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [friendsModalTab, setFriendsModalTab] = useState<
+    "friends" | "requests" | "search" | "leaderboard" | null
+  >(null);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
+
+  const reconnectRef = useRef<() => void>(() => {});
+  const refreshUserRef = useRef<() => Promise<void>>(async () => {});
+
+  const { user, login, signup, logout, refreshUser } = useAuth(() => {
+    reconnectRef.current();
+  });
+  refreshUserRef.current = refreshUser;
+
   const {
     isConnected,
     roomState,
@@ -15,6 +35,7 @@ export default function Home() {
     rejectedId,
     lastAcceptedWord,
     latestChatMessage,
+    incomingInvite,
     typingPlayerIds,
     createRoom,
     updateMatchDuration,
@@ -29,54 +50,166 @@ export default function Home() {
     respondDraw,
     quitMatch,
     reportTabViolation,
+    sendInvite,
+    dismissInvite,
+    reconnectSocket,
     leaveRoom,
     clearRejectedReason,
-  } = useGameSocket();
+  } = useGameSocket(() => {
+    void refreshUserRef.current();
+  });
 
-  if (!roomState || roomState.status === "waiting" || !currentPlayer) {
-    return (
-      <Lobby
-        roomState={roomState}
-        currentPlayer={currentPlayer}
-        isConnected={isConnected}
-        errorMessage={errorMessage}
-        onCreateRoom={createRoom}
-        onUpdateDuration={updateMatchDuration}
-        onUpdateMaxPlayers={updateMaxPlayers}
-        onJoinRoom={joinRoom}
-        onStartGame={startGame}
-        onLeaveRoom={leaveRoom}
-      />
-    );
-  }
+  reconnectRef.current = reconnectSocket;
+
+  const loadPendingRequestsCount = useCallback(async () => {
+    if (!user) {
+      setPendingFriendRequests(0);
+      return;
+    }
+    try {
+      const res = await fetch("/api/friends", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { incomingRequests?: unknown[] };
+      setPendingFriendRequests(data.incomingRequests?.length || 0);
+    } catch {
+      // Ignore transient failures
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadPendingRequestsCount();
+  }, [loadPendingRequestsCount, friendsModalTab]);
+
+  const handleJoinRoomCode = (roomCode: string) => {
+    const name =
+      user?.displayName ||
+      localStorage.getItem("word_antakshari_name")?.trim() ||
+      "Player";
+    joinRoom(roomCode, name);
+    dismissInvite();
+  };
+
+  const inActiveArena =
+    Boolean(roomState) && roomState?.status !== "waiting" && Boolean(currentPlayer);
 
   return (
     <>
-      <Arena
-        roomState={roomState}
-        currentPlayer={currentPlayer}
-        isConnected={isConnected}
-        rejectedReason={rejectedReason}
-        rejectedId={rejectedId}
-        lastAcceptedWord={lastAcceptedWord}
-        latestChatMessage={latestChatMessage}
-        typingPlayerIds={typingPlayerIds}
-        onSubmitWord={submitWord}
-        onTypingChange={emitTyping}
-        onSendQuickChat={sendQuickChat}
-        onOfferDraw={offerDraw}
-        onRespondDraw={respondDraw}
-        onQuitMatch={quitMatch}
-        onReportTabViolation={reportTabViolation}
-        onClearRejectedReason={clearRejectedReason}
-      />
+      {/* Live Room Invite Toast */}
+      {incomingInvite && !inActiveArena && (
+        <div className="fixed inset-x-0 top-3 z-50 mx-auto w-[92%] max-w-md rounded-2xl border border-emerald-400/50 bg-neutral-900/95 p-3 text-white shadow-2xl backdrop-blur-xs animate-pop-in">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-black text-emerald-300">
+                🎮 Match Invite from @{incomingInvite.fromUser.username}
+              </p>
+              <p className="text-[11px] text-neutral-300">
+                {incomingInvite.fromUser.displayName} • {incomingInvite.maxPlayers}P •{" "}
+                {Math.round(incomingInvite.matchDurationSeconds / 60)}m (#{incomingInvite.roomCode})
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleJoinRoomCode(incomingInvite.roomCode)}
+                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-500"
+              >
+                Join
+              </button>
+              <button
+                type="button"
+                onClick={dismissInvite}
+                className="rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-neutral-300 hover:bg-white/20"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-      {roomState.status === "game_over" && (
-        <GameOverModal
+      {!inActiveArena ? (
+        <Lobby
           roomState={roomState}
           currentPlayer={currentPlayer}
-          onRematch={requestRematch}
+          isConnected={isConnected}
+          errorMessage={errorMessage}
+          authUser={user}
+          pendingFriendRequests={pendingFriendRequests}
+          onCreateRoom={createRoom}
+          onUpdateDuration={updateMatchDuration}
+          onUpdateMaxPlayers={updateMaxPlayers}
+          onJoinRoom={joinRoom}
+          onStartGame={startGame}
           onLeaveRoom={leaveRoom}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenProfile={() => {
+            void refreshUser();
+            setProfileModalOpen(true);
+          }}
+          onOpenFriends={(tab) => setFriendsModalTab(tab || "friends")}
+        />
+      ) : (
+        <>
+          <Arena
+            roomState={roomState!}
+            currentPlayer={currentPlayer!}
+            isConnected={isConnected}
+            rejectedReason={rejectedReason}
+            rejectedId={rejectedId}
+            lastAcceptedWord={lastAcceptedWord}
+            latestChatMessage={latestChatMessage}
+            typingPlayerIds={typingPlayerIds}
+            onSubmitWord={submitWord}
+            onTypingChange={emitTyping}
+            onSendQuickChat={sendQuickChat}
+            onOfferDraw={offerDraw}
+            onRespondDraw={respondDraw}
+            onQuitMatch={quitMatch}
+            onReportTabViolation={reportTabViolation}
+            onClearRejectedReason={clearRejectedReason}
+          />
+
+          {roomState?.status === "game_over" && (
+            <GameOverModal
+              roomState={roomState}
+              currentPlayer={currentPlayer!}
+              onRematch={requestRematch}
+              onLeaveRoom={leaveRoom}
+            />
+          )}
+        </>
+      )}
+
+      {authModalOpen && (
+        <AuthModal
+          onClose={() => setAuthModalOpen(false)}
+          onLogin={login}
+          onSignup={signup}
+        />
+      )}
+
+      {profileModalOpen && user && (
+        <ProfileModal
+          user={user}
+          onClose={() => setProfileModalOpen(false)}
+          onLogout={logout}
+        />
+      )}
+
+      {friendsModalTab && (
+        <FriendsModal
+          user={user}
+          initialTab={friendsModalTab}
+          activeWaitingRoomCode={
+            roomState && roomState.status === "waiting" ? roomState.roomCode : null
+          }
+          onClose={() => setFriendsModalTab(null)}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onInviteFriend={sendInvite}
+          onJoinRoomCode={handleJoinRoomCode}
         />
       )}
     </>
