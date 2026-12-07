@@ -12,6 +12,7 @@ import {
   playTurnTimeout,
   playChatPop,
 } from "../lib/sound";
+import { GameKeyboard } from "./GameKeyboard";
 import type { ChatMessage, Player, RoomState } from "../types/game";
 
 const QUICK_CHAT_OPTIONS = [
@@ -138,8 +139,6 @@ export function Arena({
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
-  const [caretPos, setCaretPos] = useState(0);
-  const [isFocused, setIsFocused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [turnTimeLeft, setTurnTimeLeft] = useState<number>(roomState.turnDurationSeconds);
   const [matchTimeLeft, setMatchTimeLeft] = useState<number>(roomState.matchDurationSeconds);
@@ -152,12 +151,12 @@ export function Arena({
   const [peekData, setPeekData] = useState<WordMeaningResult | null>(null);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showQuickChat, setShowQuickChat] = useState(false);
+  const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(true);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [pasteBlockedMsg, setPasteBlockedMsg] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const [viewportTop, setViewportTop] = useState<number>(0);
 
-  const inputRef = useRef<HTMLInputElement>(null);
   const chatContainerRef = useRef<HTMLElement>(null);
   const visibleTextRef = useRef<HTMLDivElement>(null);
   const meaningCacheRef = useRef<Map<string, WordMeaningResult>>(new Map());
@@ -346,6 +345,13 @@ export function Arena({
     prevMyStrikesRef.current = strikes;
   }, [currentPlayer.tabStrikes, roomState.status]);
 
+  // Auto-hide built-in touch keyboard on wide desktop screens (hardware keyboard works directly)
+  useEffect(() => {
+    if (window.innerWidth >= 768 && !window.matchMedia?.("(pointer: coarse)").matches) {
+      setShowVirtualKeyboard(false);
+    }
+  }, []);
+
   // Lock Arena height and top offset to mobile visualViewport (and exit fullscreen so keyboard resize works)
   useEffect(() => {
     if (document.fullscreenElement) {
@@ -378,7 +384,6 @@ export function Arena({
     if (roomState.status === "active" && prevStatusRef.current !== "active") {
       playMatchStart();
       setWordInput("");
-      setCaretPos(0);
       setEventBanner(null);
       setSpeedBonusBanner(null);
       setStrikeWarningOpen(false);
@@ -404,7 +409,6 @@ export function Arena({
   useEffect(() => {
     if (roomState.wordChain.length > prevChainLenRef.current) {
       setWordInput("");
-      setCaretPos(0);
       onClearRejectedReason();
       stopTypingSignal();
       lastTickTurnSecRef.current = null;
@@ -500,7 +504,7 @@ export function Arena({
     if (el) {
       el.scrollLeft = el.scrollWidth;
     }
-  }, [wordInput, caretPos]);
+  }, [wordInput]);
 
   // Real-time Turn Countdown + Tick sound on last 5 seconds of your turn
   useEffect(() => {
@@ -564,57 +568,101 @@ export function Arena({
     onSubmitWord(wordInput.trim());
   }, [isMyTurn, wordInput, roomState.status, stopTypingSignal, onSubmitWord]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    unlockAudio();
-    if (!isMyTurn || roomState.status !== "active") {
-      return;
-    }
-
-    const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || "";
-    if (
-      inputType.startsWith("insertFromPaste") ||
-      inputType.startsWith("insertFromDrop") ||
-      inputType.startsWith("insertFromYank") ||
-      inputType === "insertReplacementText"
-    ) {
-      e.target.value = wordInput;
-      notifyPasteBlocked();
-      return;
-    }
-
-    const raw = e.target.value;
-    const rawCaret = e.target.selectionStart ?? raw.length;
-    const sanitizedBeforeCaret = raw.slice(0, rawCaret).replace(/[^a-zA-Z]/g, "");
-    const sanitized = raw.replace(/[^a-zA-Z]/g, "").toLowerCase();
-
-    // Reject multi-character bursts (e.g. Gboard suggestion pills, swipe words, or clipboard paste)
-    if (sanitized.length - wordInput.length > 1) {
-      e.target.value = wordInput;
-      notifyPasteBlocked();
-      return;
-    }
-
-    setWordInput(sanitized);
-    setCaretPos(Math.min(sanitized.length, sanitizedBeforeCaret.length));
-    if (rejectedReason) onClearRejectedReason();
-
-    if (sanitized.length > 0) {
-      const now = Date.now();
-      if (!isCurrentlyTypingRef.current || now - lastTypingEmitAtRef.current > 1500) {
-        isCurrentlyTypingRef.current = true;
-        lastTypingEmitAtRef.current = now;
-        onTypingChange(true);
+  const emitTypingActivity = useCallback(
+    (hasChars: boolean) => {
+      if (hasChars) {
+        const now = Date.now();
+        if (!isCurrentlyTypingRef.current || now - lastTypingEmitAtRef.current > 1500) {
+          isCurrentlyTypingRef.current = true;
+          lastTypingEmitAtRef.current = now;
+          onTypingChange(true);
+        }
+        if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = setTimeout(() => {
+          isCurrentlyTypingRef.current = false;
+          onTypingChange(false);
+          typingIdleTimerRef.current = null;
+        }, 2000);
+      } else {
+        stopTypingSignal();
       }
-      if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
-      typingIdleTimerRef.current = setTimeout(() => {
-        isCurrentlyTypingRef.current = false;
-        onTypingChange(false);
-        typingIdleTimerRef.current = null;
-      }, 2000);
-    } else {
-      stopTypingSignal();
-    }
-  };
+    },
+    [onTypingChange, stopTypingSignal]
+  );
+
+  const handleVirtualKey = useCallback(
+    (letter: string) => {
+      unlockAudio();
+      if (!isMyTurn || roomState.status !== "active" || currentPlayer.forfeited) return;
+      const clean = letter.replace(/[^a-zA-Z]/g, "").toLowerCase();
+      if (!clean) return;
+      setWordInput((prev) => {
+        if (prev.length >= 32) return prev;
+        const next = prev + clean;
+        emitTypingActivity(next.length > 0);
+        return next;
+      });
+      if (rejectedReason) onClearRejectedReason();
+    },
+    [isMyTurn, roomState.status, currentPlayer.forfeited, emitTypingActivity, rejectedReason, onClearRejectedReason]
+  );
+
+  const handleVirtualBackspace = useCallback(() => {
+    unlockAudio();
+    if (!isMyTurn || roomState.status !== "active" || currentPlayer.forfeited) return;
+    setWordInput((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.slice(0, -1);
+      emitTypingActivity(next.length > 0);
+      return next;
+    });
+    if (rejectedReason) onClearRejectedReason();
+  }, [isMyTurn, roomState.status, currentPlayer.forfeited, emitTypingActivity, rejectedReason, onClearRejectedReason]);
+
+  // Allow desktop/hardware keyboard typing without opening mobile OS keyboard
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (roomState.status !== "active" || currentPlayer.forfeited) return;
+      if (peekWord || confirmQuitOpen || strikeWarningOpen) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        return;
+      }
+
+      const keyLower = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && keyLower === "v") {
+        e.preventDefault();
+        notifyPasteBlocked();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        handleVirtualBackspace();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        submitCurrentWord();
+      } else if (/^[a-zA-Z]$/.test(e.key)) {
+        e.preventDefault();
+        handleVirtualKey(keyLower);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    roomState.status,
+    currentPlayer.forfeited,
+    peekWord,
+    confirmQuitOpen,
+    strikeWarningOpen,
+    handleVirtualBackspace,
+    handleVirtualKey,
+    submitCurrentWord,
+    notifyPasteBlocked,
+  ]);
 
   const handleQuickChatClick = useCallback(
     (text: string) => {
@@ -659,11 +707,6 @@ export function Arena({
       setPeekLoading(false);
     }
   }, []);
-
-  const syncCaretFromInput = (el: HTMLInputElement) => {
-    const pos = el.selectionStart ?? wordInput.length;
-    setCaretPos(Math.min(wordInput.length, pos));
-  };
 
   const maxTurnTime = roomState.turnDurationSeconds || 30;
   const turnPercent = Math.min(100, Math.max(0, (turnTimeLeft / maxTurnTime) * 100));
@@ -1267,13 +1310,13 @@ export function Arena({
             😊
           </button>
 
-          {/* Visible text layer + transparent password input overlay */}
+          {/* Word Display Box (built-in anti-cheat keyboard avoids OS word suggestions & autofill) */}
           <div
             onClick={() => {
               unlockAudio();
-              inputRef.current?.focus();
+              setShowVirtualKeyboard(true);
             }}
-            className={`relative flex flex-1 items-center rounded-md px-3 py-1.5 shadow-inner min-h-[38px] cursor-text overflow-hidden transition-all ${
+            className={`relative flex flex-1 items-center rounded-md px-3 py-1.5 shadow-inner min-h-[38px] cursor-pointer overflow-hidden transition-all ${
               isMyTurn && roomState.status === "active"
                 ? "bg-white ring-2 ring-sky-400/70"
                 : "bg-neutral-200/90"
@@ -1281,106 +1324,39 @@ export function Arena({
           >
             <div
               ref={visibleTextRef}
-              className="pointer-events-none flex items-center w-full overflow-x-auto whitespace-nowrap text-base font-medium select-none"
+              className="pointer-events-none flex items-center w-full overflow-x-auto whitespace-nowrap text-base font-semibold select-none"
             >
               {wordInput ? (
-                <span className="text-neutral-950 flex items-center">
-                  <span>{wordInput.slice(0, caretPos)}</span>
-                  {isFocused && (
-                    <span className="inline-block w-[2px] h-5 bg-[#0284c7] animate-pulse" />
+                <span className="text-neutral-950 flex items-center tracking-wide">
+                  <span>{wordInput}</span>
+                  {isMyTurn && roomState.status === "active" && (
+                    <span className="ml-[1px] inline-block w-[2px] h-5 bg-[#0284c7] animate-pulse" />
                   )}
-                  <span>{wordInput.slice(caretPos)}</span>
                 </span>
               ) : (
-                <span
-                  className={`truncate flex items-center ${
-                    isMyTurn && roomState.status === "active"
-                      ? "text-neutral-500 font-semibold"
-                      : "text-neutral-500"
-                  }`}
-                >
-                  {isFocused && isMyTurn && (
-                    <span className="inline-block w-[2px] h-5 bg-[#0284c7] mr-[1px] animate-pulse" />
+                <span className="truncate flex items-center text-neutral-500 text-sm font-semibold">
+                  {isMyTurn && roomState.status === "active" && (
+                    <span className="inline-block w-[2px] h-4 bg-[#0284c7] mr-1 animate-pulse" />
                   )}
                   <span>{inputPlaceholder}</span>
                 </span>
               )}
             </div>
-
-            <input
-              ref={inputRef}
-              type="text"
-              inputMode="text"
-              name={`word_entry_${roomState.roomCode}`}
-              value={wordInput}
-              onFocus={() => {
-                unlockAudio();
-                setIsFocused(true);
-              }}
-              onBlur={() => {
-                setIsFocused(false);
-                stopTypingSignal();
-              }}
-              onChange={handleInputChange}
-              onBeforeInput={(e) => {
-                const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || "";
-                if (
-                  inputType.startsWith("insertFromPaste") ||
-                  inputType.startsWith("insertFromDrop") ||
-                  inputType.startsWith("insertFromYank") ||
-                  inputType === "insertReplacementText"
-                ) {
-                  e.preventDefault();
-                  notifyPasteBlocked();
-                }
-              }}
-              onPaste={(e) => {
-                e.preventDefault();
-                notifyPasteBlocked();
-              }}
-              onCopy={(e) => e.preventDefault()}
-              onCut={(e) => e.preventDefault()}
-              onDrop={(e) => e.preventDefault()}
-              onContextMenu={(e) => e.preventDefault()}
-              onSelect={(e) => syncCaretFromInput(e.currentTarget)}
-              onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
-              onClick={(e) => syncCaretFromInput(e.currentTarget)}
-              onKeyDown={(e) => {
-                const keyLower = e.key.toLowerCase();
-                if ((e.ctrlKey || e.metaKey) && (keyLower === "v" || keyLower === "c" || keyLower === "x")) {
-                  e.preventDefault();
-                  if (keyLower === "v") notifyPasteBlocked();
-                  return;
-                }
-                if (e.shiftKey && e.key === "Insert") {
-                  e.preventDefault();
-                  notifyPasteBlocked();
-                  return;
-                }
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  submitCurrentWord();
-                }
-              }}
-              enterKeyHint="send"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              data-lpignore="true"
-              data-1p-ignore="true"
-              data-bwignore="true"
-              data-form-type="other"
-              aria-label={inputPlaceholder}
-              style={{
-                WebkitTextFillColor: "transparent",
-                WebkitUserSelect: "none",
-                userSelect: "none",
-                WebkitTouchCallout: "none",
-              }}
-              className="absolute inset-0 h-full w-full bg-transparent text-transparent caret-transparent text-base focus:outline-none cursor-text select-none"
-            />
           </div>
+
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setShowVirtualKeyboard((v) => !v)}
+            aria-label={showVirtualKeyboard ? "Hide keyboard" : "Show keyboard"}
+            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border text-sm transition active:scale-90 ${
+              showVirtualKeyboard
+                ? "border-white/15 bg-neutral-900 text-neutral-300 hover:bg-neutral-800"
+                : "border-sky-400 bg-sky-500/20 text-sky-300"
+            }`}
+          >
+            ⌨️
+          </button>
 
           <button
             type="button"
@@ -1400,6 +1376,18 @@ export function Arena({
             </svg>
           </button>
         </div>
+
+        {/* Built-in Suggestion-Free & Paste-Proof QWERTY Keyboard */}
+        {showVirtualKeyboard && roomState.status === "active" && !currentPlayer.forfeited && (
+          <GameKeyboard
+            disabled={!isMyTurn}
+            canSend={wordInput.trim().length > 0}
+            highlightLetter={wordInput.length === 0 ? requiredLetter || null : null}
+            onKey={handleVirtualKey}
+            onBackspace={handleVirtualBackspace}
+            onSend={submitCurrentWord}
+          />
+        )}
       </footer>
 
       {/* 4. WORD MEANING PEEK MODAL */}
@@ -1530,7 +1518,6 @@ export function Arena({
               type="button"
               onClick={() => {
                 setStrikeWarningOpen(false);
-                inputRef.current?.focus();
               }}
               className="mt-4 w-full rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white shadow-md transition active:scale-95 hover:bg-rose-500"
             >
