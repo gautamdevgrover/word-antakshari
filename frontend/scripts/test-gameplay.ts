@@ -21,19 +21,49 @@ function waitForRejection(socket: any): Promise<any> {
   });
 }
 
+async function signupTestUser(username: string, displayName: string): Promise<string> {
+  const res = await fetch(`${base}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, displayName, password: "secret123" }),
+  });
+  assert.equal(res.status, 201, `Failed to sign up ${username}`);
+  for (const h of res.headers.getSetCookie()) {
+    const first = h.split(";")[0];
+    if (first && first.startsWith("wa_session=")) return first;
+  }
+  throw new Error("Missing wa_session cookie");
+}
+
 async function runGameplayTest() {
   console.log("--- Starting Word Antakshari Live Gameplay Integration Test ---");
+
+  // Step 0: Verify unauthenticated guest cannot create a room
+  const guestSocket = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
+  await new Promise<void>((r) => guestSocket.on("connect", r));
+  const guestErrP = new Promise<any>((r) => guestSocket.once("game:error", r));
+  guestSocket.emit("room:create", { playerName: "Guest", matchDurationSeconds: 180 });
+  const guestErr = await guestErrP;
+  assert.match(guestErr.message, /sign in/i);
+  guestSocket.disconnect();
+  console.log("PASS: Unauthenticated guest room creation rejected.");
+
+  const suffix = Math.floor(10000 + Math.random() * 89999);
+  const [c1, c2] = await Promise.all([
+    signupTestUser(`p1_${suffix}`, "Player1"),
+    signupTestUser(`p2_${suffix}`, "Player2"),
+  ]);
 
   // Create Socket 1 (Player1 - Host)
   const socket1 = io(base, {
     transports: ["websocket"],
-    extraHeaders: { Origin: base },
+    extraHeaders: { Origin: base, Cookie: c1 },
   });
 
   // Create Socket 2 (Player2 - Challenger)
   const socket2 = io(base, {
     transports: ["websocket"],
-    extraHeaders: { Origin: base },
+    extraHeaders: { Origin: base, Cookie: c2 },
   });
 
   await Promise.all([
@@ -161,7 +191,7 @@ async function runGameplayTest() {
   socket1.disconnect();
   const socket1Rejoined = io(base, {
     transports: ["websocket"],
-    extraHeaders: { Origin: base },
+    extraHeaders: { Origin: base, Cookie: c1 },
   });
   await new Promise<void>((resolve) => socket1Rejoined.on("connect", resolve));
 
@@ -236,9 +266,14 @@ async function runGameplayTest() {
   socket2.disconnect();
 
   // Step 15: 3-player room turn rotation, partial draw approval, and continue-on-quit
-  const sA = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
-  const sB = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
-  const sC = io(base, { transports: ["websocket"], extraHeaders: { Origin: base } });
+  const [cA, cB, cC] = await Promise.all([
+    signupTestUser(`pa_${suffix}`, "PlayerA"),
+    signupTestUser(`pb_${suffix}`, "PlayerB"),
+    signupTestUser(`pc_${suffix}`, "PlayerC"),
+  ]);
+  const sA = io(base, { transports: ["websocket"], extraHeaders: { Origin: base, Cookie: cA } });
+  const sB = io(base, { transports: ["websocket"], extraHeaders: { Origin: base, Cookie: cB } });
+  const sC = io(base, { transports: ["websocket"], extraHeaders: { Origin: base, Cookie: cC } });
   await Promise.all([
     new Promise<void>((r) => sA.on("connect", r)),
     new Promise<void>((r) => sB.on("connect", r)),

@@ -474,22 +474,46 @@ export function Lobby({
           </div>
         )}
 
-        {/* Player Name Input */}
-        <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-          <label htmlFor="playerName" className="block text-xs font-bold text-emerald-900 uppercase">
-            Your Name / Nickname
-          </label>
-          <input
-            id="playerName"
-            type="text"
-            required
-            maxLength={18}
-            placeholder="e.g. Alex"
-            value={playerName}
-            onChange={(e) => handleNameChange(e.target.value)}
-            className="mt-2 w-full rounded-xl border border-emerald-900/20 bg-emerald-50/30 px-3.5 py-3 text-base font-semibold text-emerald-950 placeholder:text-emerald-950/40 focus:border-emerald-700 focus:bg-white focus:outline-none"
-          />
-        </div>
+        {/* Authenticated Player Identity Card */}
+        {authUser ? (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-900/15 bg-white px-4 py-3 shadow-sm">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold tracking-wider text-emerald-800/70 uppercase">
+                Signed In Player
+              </p>
+              <p className="truncate text-base font-black text-emerald-950">
+                {authUser.displayName}{" "}
+                <span className="text-xs font-bold text-emerald-700">
+                  (@{authUser.username})
+                </span>
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="font-mono text-xs font-black text-emerald-900">
+                {authUser.wins}W • {authUser.losses}L
+              </p>
+              <p className="text-[10px] font-semibold text-amber-700">
+                🔥 {authUser.bestStreak} best streak
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+            <label htmlFor="playerName" className="block text-xs font-bold text-emerald-900 uppercase">
+              Your Name / Nickname
+            </label>
+            <input
+              id="playerName"
+              type="text"
+              required
+              maxLength={18}
+              placeholder="e.g. Alex"
+              value={playerName}
+              onChange={(e) => handleNameChange(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-emerald-900/20 bg-emerald-50/30 px-3.5 py-3 text-base font-semibold text-emerald-950 placeholder:text-emerald-950/40 focus:border-emerald-700 focus:bg-white focus:outline-none"
+            />
+          </div>
+        )}
 
         {/* Mode Switcher */}
         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-emerald-950/5 p-1">

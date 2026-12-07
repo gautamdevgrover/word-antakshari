@@ -110,6 +110,12 @@ export function attachRealtime(server: HttpServer) {
         maxPlayers?: number;
       }) => {
         try {
+          if (!authUser) {
+            socket.emit("game:error", {
+              message: "Please sign in or create an account to play.",
+            });
+            return;
+          }
           const { room, player, reconnectToken } = await createRoom(
             playerName,
             socket.id,
@@ -164,6 +170,12 @@ export function attachRealtime(server: HttpServer) {
       "room:join",
       async ({ roomCode, playerName }: { roomCode: string; playerName: string }) => {
         try {
+          if (!authUser) {
+            socket.emit("game:error", {
+              message: "Please sign in or create an account to play.",
+            });
+            return;
+          }
           const { room, player, reconnectToken } = await joinRoom(
             roomCode,
             playerName,
@@ -193,7 +205,7 @@ export function attachRealtime(server: HttpServer) {
         reconnectToken?: string;
       }) => {
         try {
-          if (typeof roomCode !== "string" || typeof playerId !== "string") {
+          if (!authUser || typeof roomCode !== "string" || typeof playerId !== "string") {
             socket.emit("room:rejoin-failed");
             return;
           }

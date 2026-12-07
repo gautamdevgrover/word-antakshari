@@ -20,8 +20,14 @@ export default function Home() {
 
   const reconnectRef = useRef<() => void>(() => {});
   const refreshUserRef = useRef<() => Promise<void>>(async () => {});
+  const [inviteRoomCode, setInviteRoomCode] = useState<string | null>(null);
 
-  const { user, login, signup, logout, refreshUser } = useAuth(() => {
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("room");
+    if (code) setInviteRoomCode(code.trim().toUpperCase());
+  }, []);
+
+  const { user, authLoading, login, signup, logout, refreshUser } = useAuth(() => {
     reconnectRef.current();
   });
   refreshUserRef.current = refreshUser;
@@ -55,7 +61,7 @@ export default function Home() {
     reconnectSocket,
     leaveRoom,
     clearRejectedReason,
-  } = useGameSocket(() => {
+  } = useGameSocket(Boolean(user), () => {
     void refreshUserRef.current();
   });
 
@@ -94,6 +100,26 @@ export default function Home() {
 
   const inActiveArena =
     Boolean(roomState) && roomState?.status !== "waiting" && Boolean(currentPlayer);
+
+  if (authLoading) {
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-md items-center justify-center px-4">
+        <p className="text-sm font-bold text-emerald-900 animate-pulse">
+          Loading Word Antakshari...
+        </p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthModal
+        inviteRoomCode={inviteRoomCode}
+        onLogin={login}
+        onSignup={signup}
+      />
+    );
+  }
 
   return (
     <>

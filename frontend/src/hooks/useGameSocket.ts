@@ -59,7 +59,7 @@ function clearSession(): void {
   }
 }
 
-export function useGameSocket(onMatchEnded?: () => void) {
+export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
   const onMatchEndedRef = useRef(onMatchEnded);
@@ -106,6 +106,19 @@ export function useGameSocket(onMatchEnded?: () => void) {
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      socketRef.current = null;
+      setIsConnected(false);
+      setRoomState(null);
+      setCurrentPlayer(null);
+      setIncomingInvite(null);
+      setLatestChatMessage(null);
+      clearOpponentTyping();
+      clearSession();
+      currentPlayerIdRef.current = null;
+      return;
+    }
+
     const socket = io({
       transports: ["websocket", "polling"],
       reconnection: true,
@@ -303,8 +316,9 @@ export function useGameSocket(onMatchEnded?: () => void) {
     return () => {
       clearOpponentTyping();
       socket.disconnect();
+      socketRef.current = null;
     };
-  }, [clearOpponentTyping]);
+  }, [enabled, clearOpponentTyping]);
 
   const createRoom = useCallback(
     (
