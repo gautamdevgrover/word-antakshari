@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { unlockAudio } from "../lib/sound";
 import type {
+  BotDifficulty,
   MatchDurationSeconds,
   MaxPlayersOption,
   Player,
@@ -21,6 +22,11 @@ interface LobbyProps {
     playerName: string,
     matchDurationSeconds: MatchDurationSeconds,
     maxPlayers: MaxPlayersOption
+  ) => void;
+  onCreateBotRoom: (
+    playerName: string,
+    matchDurationSeconds: MatchDurationSeconds,
+    botDifficulty: BotDifficulty
   ) => void;
   onUpdateDuration: (matchDurationSeconds: MatchDurationSeconds) => void;
   onUpdateMaxPlayers: (maxPlayers: MaxPlayersOption) => void;
@@ -44,6 +50,12 @@ const PLAYER_COUNT_OPTIONS: { count: MaxPlayersOption; label: string; tag: strin
   { count: 4, label: "4 Players", tag: "Squad" },
 ];
 
+const BOT_DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string; tag: string }[] = [
+  { value: "easy", label: "Easy", tag: "Chill" },
+  { value: "medium", label: "Medium", tag: "Smart" },
+  { value: "hard", label: "Hard", tag: "Pro" },
+];
+
 const SEAT_BADGE_CLASSES = [
   "bg-emerald-800",
   "bg-sky-700",
@@ -59,6 +71,7 @@ export function Lobby({
   authUser,
   pendingFriendRequests = 0,
   onCreateRoom,
+  onCreateBotRoom,
   onUpdateDuration,
   onUpdateMaxPlayers,
   onJoinRoom,
@@ -72,8 +85,9 @@ export function Lobby({
   const [roomCodeInput, setRoomCodeInput] = useState("");
   const [matchDuration, setMatchDuration] = useState<MatchDurationSeconds>(300);
   const [maxPlayers, setMaxPlayers] = useState<MaxPlayersOption>(2);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("medium");
   const [copied, setCopied] = useState(false);
-  const [mode, setMode] = useState<"create" | "join">("create");
+  const [mode, setMode] = useState<"bot" | "create" | "join">("create");
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
   >(null);
@@ -131,6 +145,13 @@ export function Lobby({
     unlockAudio();
     if (!playerName.trim()) return;
     onCreateRoom(playerName.trim(), matchDuration, maxPlayers);
+  };
+
+  const handleStartBot = (e: React.FormEvent) => {
+    e.preventDefault();
+    unlockAudio();
+    if (!playerName.trim()) return;
+    onCreateBotRoom(playerName.trim(), matchDuration, botDifficulty);
   };
 
   const handleJoin = (e: React.FormEvent) => {
@@ -451,7 +472,7 @@ export function Lobby({
       <header>
         <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100/80 px-3 py-1 text-xs font-bold tracking-widest text-emerald-900 uppercase">
           <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse"></span>
-          2–4 Players • Online Multiplayer
+          1–4 Players • Solo vs Bot & Online
         </div>
         <h1 className="mt-3 text-4xl font-black text-emerald-950 sm:text-5xl leading-tight">
           Word<br />Antakshari
@@ -510,32 +531,122 @@ export function Lobby({
         )}
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-emerald-950/5 p-1">
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-emerald-950/5 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("bot")}
+            className={`rounded-xl py-2.5 text-xs sm:text-sm font-bold transition ${
+              mode === "bot"
+                ? "bg-white text-emerald-950 shadow-sm"
+                : "text-emerald-950/60 hover:text-emerald-950"
+            }`}
+          >
+            Solo vs Bot 🤖
+          </button>
           <button
             type="button"
             onClick={() => setMode("create")}
-            className={`rounded-xl py-2.5 text-sm font-bold transition ${
+            className={`rounded-xl py-2.5 text-xs sm:text-sm font-bold transition ${
               mode === "create"
                 ? "bg-white text-emerald-950 shadow-sm"
                 : "text-emerald-950/60 hover:text-emerald-950"
             }`}
           >
-            Create Game
+            Create Room
           </button>
           <button
             type="button"
             onClick={() => setMode("join")}
-            className={`rounded-xl py-2.5 text-sm font-bold transition ${
+            className={`rounded-xl py-2.5 text-xs sm:text-sm font-bold transition ${
               mode === "join"
                 ? "bg-white text-emerald-950 shadow-sm"
                 : "text-emerald-950/60 hover:text-emerald-950"
             }`}
           >
-            Join Game
+            Join Room
           </button>
         </div>
 
-        {mode === "create" ? (
+        {mode === "bot" ? (
+          <form onSubmit={handleStartBot} className="space-y-3.5">
+            {/* Bot Difficulty Selection */}
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+              <span className="block text-xs font-bold text-emerald-900 uppercase">
+                Bot Difficulty (WordBot 🤖)
+              </span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                {BOT_DIFFICULTY_OPTIONS.map((opt) => {
+                  const selected = botDifficulty === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setBotDifficulty(opt.value)}
+                      className={`flex flex-col items-center rounded-xl border py-2 transition ${
+                        selected
+                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
+                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
+                      }`}
+                    >
+                      <span className="text-sm font-black">{opt.label}</span>
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          selected ? "text-emerald-100" : "text-emerald-900/60"
+                        }`}
+                      >
+                        {opt.tag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Match Time Selection */}
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
+              <span className="block text-xs font-bold text-emerald-900 uppercase">
+                Select Match Time (30s / turn)
+              </span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                {DURATION_OPTIONS.map((opt) => {
+                  const selected = matchDuration === opt.seconds;
+                  return (
+                    <button
+                      key={opt.seconds}
+                      type="button"
+                      onClick={() => setMatchDuration(opt.seconds)}
+                      className={`flex flex-col items-center rounded-xl border py-2.5 transition ${
+                        selected
+                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
+                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
+                      }`}
+                    >
+                      <span className="text-sm font-black">{opt.label}</span>
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          selected ? "text-emerald-100" : "text-emerald-900/60"
+                        }`}
+                      >
+                        {opt.tag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!playerName.trim() || !isConnected}
+              className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 disabled:opacity-50 hover:bg-emerald-900"
+            >
+              Play Solo vs Bot 🤖
+            </button>
+            <p className="text-center text-xs text-emerald-900/60">
+              Instant 1-player match against WordBot — watch it type live!
+            </p>
+          </form>
+        ) : mode === "create" ? (
           <form onSubmit={handleCreate} className="space-y-3.5">
             {/* Players Selection (2P / 3P / 4P like Ludo) */}
             <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">

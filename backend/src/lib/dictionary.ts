@@ -10,6 +10,28 @@ export const englishWordSet: Set<string> = new Set(
   rawWords.map((w) => w.toLowerCase().trim()).filter((w) => w.length >= MIN_WORD_LENGTH && /^[a-z]+$/.test(w))
 );
 
+let wordsByLetterCache: Map<string, string[]> | null = null;
+
+/**
+ * Lazily indexes dictionary words by starting letter for fast Bot word selection.
+ */
+export function getWordsStartingWith(letter: string): string[] {
+  if (!wordsByLetterCache) {
+    wordsByLetterCache = new Map<string, string[]>();
+    for (const word of englishWordSet) {
+      const ch = word[0];
+      if (!ch) continue;
+      let bucket = wordsByLetterCache.get(ch);
+      if (!bucket) {
+        bucket = [];
+        wordsByLetterCache.set(ch, bucket);
+      }
+      bucket.push(word);
+    }
+  }
+  return wordsByLetterCache.get(letter.toLowerCase()) || [];
+}
+
 export interface WordValidationResult {
   valid: boolean;
   error?: string;

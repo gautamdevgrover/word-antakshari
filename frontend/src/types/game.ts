@@ -2,6 +2,7 @@ export type RoomStatus = 'waiting' | 'starting' | 'active' | 'round_over' | 'gam
 
 export type MatchDurationSeconds = 180 | 300 | 600;
 export type MaxPlayersOption = 2 | 3 | 4;
+export type BotDifficulty = "easy" | "medium" | "hard";
 
 export interface Player {
   id: string;
@@ -12,6 +13,7 @@ export interface Player {
   score: number;
   roundsWon: number;
   connected: boolean;
+  isBot?: boolean;
   forfeited?: boolean;
   tabStrikes?: number;
   lastStrikeAt?: number;
@@ -144,6 +146,8 @@ export interface RoomState {
   hostId: string;
   status: RoomStatus;
   maxPlayers: MaxPlayersOption;
+  isSoloBot?: boolean;
+  botDifficulty?: BotDifficulty;
   players: Player[];
   currentRound: number;
   totalRounds: number;

@@ -44,6 +44,7 @@ export default function Home() {
     incomingInvite,
     typingDrafts,
     createRoom,
+    createBotRoom,
     updateMatchDuration,
     updateMaxPlayers,
     joinRoom,
@@ -165,6 +166,7 @@ export default function Home() {
           authUser={user}
           pendingFriendRequests={pendingFriendRequests}
           onCreateRoom={createRoom}
+          onCreateBotRoom={createBotRoom}
           onUpdateDuration={updateMatchDuration}
           onUpdateMaxPlayers={updateMaxPlayers}
           onJoinRoom={joinRoom}

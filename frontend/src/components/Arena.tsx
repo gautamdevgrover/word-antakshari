@@ -257,9 +257,9 @@ export function Arena({
     };
   }, []);
 
-  // 2-Strike App/Tab-Switch Anti-Cheat Monitor (active match only, 2s grace window)
+  // 2-Strike App/Tab-Switch Anti-Cheat Monitor (PvP active match only, 2s grace window)
   useEffect(() => {
-    if (roomState.status !== "active" || currentPlayer.forfeited) {
+    if (roomState.status !== "active" || currentPlayer.forfeited || roomState.isSoloBot) {
       if (awayGraceTimerRef.current) {
         clearTimeout(awayGraceTimerRef.current);
         awayGraceTimerRef.current = null;
@@ -338,7 +338,7 @@ export function Arena({
         awayGraceTimerRef.current = null;
       }
     };
-  }, [roomState.status, currentPlayer.forfeited, onReportTabViolation]);
+  }, [roomState.status, roomState.isSoloBot, currentPlayer.forfeited, onReportTabViolation]);
 
   // Show unmistakable warning modal when player receives Strike 1/2
   useEffect(() => {
@@ -862,24 +862,26 @@ export function Arena({
                 onPointerDown={(e) => e.preventDefault()}
                 className="absolute right-0 top-full mt-1.5 z-50 w-44 rounded-2xl border border-white/15 bg-neutral-900 p-1.5 shadow-2xl animate-pop-in"
               >
-                <button
-                  type="button"
-                  disabled={hasDrawOffer}
-                  onClick={() => {
-                    onOfferDraw();
-                    setShowMatchMenu(false);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-amber-300 transition hover:bg-white/10 disabled:opacity-45"
-                >
-                  <span>🤝</span>
-                  <span>
-                    {drawOfferedByMe
-                      ? "Draw Offered..."
-                      : hasDrawOffer
-                      ? "Draw Pending"
-                      : "Offer Draw"}
-                  </span>
-                </button>
+                {!roomState.isSoloBot && (
+                  <button
+                    type="button"
+                    disabled={hasDrawOffer}
+                    onClick={() => {
+                      onOfferDraw();
+                      setShowMatchMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-amber-300 transition hover:bg-white/10 disabled:opacity-45"
+                  >
+                    <span>🤝</span>
+                    <span>
+                      {drawOfferedByMe
+                        ? "Draw Offered..."
+                        : hasDrawOffer
+                        ? "Draw Pending"
+                        : "Offer Draw"}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

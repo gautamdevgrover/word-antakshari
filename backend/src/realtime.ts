@@ -13,6 +13,7 @@ import {
 import { prisma } from "./lib/services.js";
 import {
   createRoom,
+  createBotRoom,
   updateMatchDuration,
   updateMaxPlayers,
   joinRoom,
@@ -27,6 +28,7 @@ import {
   handleDisconnect,
   type RoomAuthUser,
 } from "./lib/gameEngine.js";
+import { cancelBotTurn, scheduleBotTurnIfNeeded } from "./lib/botEngine.js";
 import type { RoomState } from "./lib/types.js";
 
 export function isAllowedOrigin(origin: string | undefined, hostHeader?: string): boolean {
@@ -96,6 +98,11 @@ export function attachRealtime(server: HttpServer) {
 
     const broadcastRoom = (updatedRoom: RoomState) => {
       io.to(updatedRoom.roomCode).emit("room:updated", updatedRoom);
+      if (updatedRoom.isSoloBot && updatedRoom.status === "active") {
+        void scheduleBotTurnIfNeeded(updatedRoom, io, broadcastRoom);
+      } else if (updatedRoom.isSoloBot) {
+        cancelBotTurn(updatedRoom.roomCode);
+      }
     };
 
     socket.on(
@@ -129,6 +136,43 @@ export function attachRealtime(server: HttpServer) {
           io.to(room.roomCode).emit("room:updated", room);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to create room";
+          socket.emit("game:error", { message });
+        }
+      }
+    );
+
+    socket.on(
+      "room:create-bot",
+      async ({
+        playerName,
+        matchDurationSeconds,
+        botDifficulty,
+      }: {
+        playerName: string;
+        matchDurationSeconds?: number;
+        botDifficulty?: string;
+      }) => {
+        try {
+          if (!authUser) {
+            socket.emit("game:error", {
+              message: "Please sign in or create an account to play.",
+            });
+            return;
+          }
+          const { room, player, reconnectToken } = await createBotRoom(
+            playerName,
+            socket.id,
+            matchDurationSeconds,
+            botDifficulty,
+            authUser,
+            broadcastRoom
+          );
+          socket.join(room.roomCode);
+          setSocketRoom(socket.id, room.roomCode);
+          socket.emit("room:created", { room, player, reconnectToken });
+          broadcastRoom(room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to start solo bot match";
           socket.emit("game:error", { message });
         }
       }
@@ -228,6 +272,9 @@ export function attachRealtime(server: HttpServer) {
             reconnectToken: typeof reconnectToken === "string" ? reconnectToken : undefined,
           });
           socket.to(result.room.roomCode).emit("room:updated", result.room);
+          if (result.room.isSoloBot && result.room.status === "active") {
+            void scheduleBotTurnIfNeeded(result.room, io, broadcastRoom);
+          }
         } catch (err) {
           console.error("Error rejoining room:", err);
           socket.emit("room:rejoin-failed");
@@ -269,7 +316,7 @@ export function attachRealtime(server: HttpServer) {
             nextLetter: result.nextLetter,
             submittingPlayer: result.submittingPlayer,
           });
-          io.to(result.room.roomCode).emit("room:updated", result.room);
+          broadcastRoom(result.room);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Invalid word";
           socket.emit("word:rejected", { reason: message });
@@ -280,7 +327,7 @@ export function attachRealtime(server: HttpServer) {
     socket.on("game:rematch", async ({ roomCode }: { roomCode: string }) => {
       try {
         const room = await restartMatch(roomCode, socket.id, broadcastRoom);
-        io.to(room.roomCode).emit("room:updated", room);
+        broadcastRoom(room);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to restart match";
         socket.emit("game:error", { message });
@@ -322,7 +369,7 @@ export function attachRealtime(server: HttpServer) {
               draft: "",
             });
           }
-          io.to(room.roomCode).emit("room:updated", room);
+          broadcastRoom(room);
           socket.leave(room.roomCode);
           setSocketRoom(socket.id, null);
         }
@@ -508,6 +555,9 @@ export function attachRealtime(server: HttpServer) {
               isTyping: false,
               draft: "",
             });
+          }
+          if (room.isSoloBot) {
+            cancelBotTurn(room.roomCode);
           }
           io.to(room.roomCode).emit("room:updated", room);
         }

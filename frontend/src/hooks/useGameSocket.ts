@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
 import type {
+  BotDifficulty,
   ChatMessage,
   MatchDurationSeconds,
   MaxPlayersOption,
@@ -369,6 +370,25 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     []
   );
 
+  const createBotRoom = useCallback(
+    (
+      playerName: string,
+      matchDurationSeconds: MatchDurationSeconds = 300,
+      botDifficulty: BotDifficulty = "medium"
+    ) => {
+      if (!socketRef.current) return;
+      clearSession();
+      setErrorMessage(null);
+      setRejectedEvent(null);
+      socketRef.current.emit("room:create-bot", {
+        playerName,
+        matchDurationSeconds,
+        botDifficulty,
+      });
+    },
+    []
+  );
+
   const updateMatchDuration = useCallback(
     (matchDurationSeconds: MatchDurationSeconds) => {
       if (!socketRef.current || !roomState) return;
@@ -536,6 +556,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     incomingInvite,
     typingDrafts,
     createRoom,
+    createBotRoom,
     updateMatchDuration,
     updateMaxPlayers,
     joinRoom,

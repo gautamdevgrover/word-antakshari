@@ -75,39 +75,41 @@ export async function persistMatchResult(room: RoomState): Promise<string | null
         },
       });
 
-      // Update career statistics for authenticated players
-      for (const p of room.players) {
-        if (!p.userId) continue;
-        const user = await tx.user.findUnique({ where: { id: p.userId } });
-        if (!user) continue;
+      // Update career statistics for authenticated human players in PvP matches
+      if (!room.isSoloBot) {
+        for (const p of room.players) {
+          if (!p.userId || p.isBot) continue;
+          const user = await tx.user.findUnique({ where: { id: p.userId } });
+          if (!user) continue;
 
-        const playerWon = !isDraw && Boolean(room.winnerId && room.winnerId === p.id);
-        const playerDrew = isDraw && !p.forfeited;
-        const playerLost = !playerWon && !playerDrew;
+          const playerWon = !isDraw && Boolean(room.winnerId && room.winnerId === p.id);
+          const playerDrew = isDraw && !p.forfeited;
+          const playerLost = !playerWon && !playerDrew;
 
-        const nextStreak = playerWon ? user.currentStreak + 1 : playerDrew ? user.currentStreak : 0;
-        const nextBestStreak = Math.max(user.bestStreak, nextStreak);
-        const matchLongest = wordsByPlayer.get(p.id)?.longest || null;
-        const nextLongest =
-          matchLongest && (!user.longestWord || matchLongest.length > user.longestWord.length)
-            ? matchLongest
-            : user.longestWord;
+          const nextStreak = playerWon ? user.currentStreak + 1 : playerDrew ? user.currentStreak : 0;
+          const nextBestStreak = Math.max(user.bestStreak, nextStreak);
+          const matchLongest = wordsByPlayer.get(p.id)?.longest || null;
+          const nextLongest =
+            matchLongest && (!user.longestWord || matchLongest.length > user.longestWord.length)
+              ? matchLongest
+              : user.longestWord;
 
-        await tx.user.update({
-          where: { id: user.id },
-          data: {
-            matchesPlayed: { increment: 1 },
-            wins: { increment: playerWon ? 1 : 0 },
-            losses: { increment: playerLost ? 1 : 0 },
-            draws: { increment: playerDrew ? 1 : 0 },
-            totalScore: { increment: p.score },
-            bestMatchScore: Math.max(user.bestMatchScore, p.score),
-            longestWord: nextLongest,
-            currentStreak: nextStreak,
-            bestStreak: nextBestStreak,
-            lastSeenAt: new Date(),
-          },
-        });
+          await tx.user.update({
+            where: { id: user.id },
+            data: {
+              matchesPlayed: { increment: 1 },
+              wins: { increment: playerWon ? 1 : 0 },
+              losses: { increment: playerLost ? 1 : 0 },
+              draws: { increment: playerDrew ? 1 : 0 },
+              totalScore: { increment: p.score },
+              bestMatchScore: Math.max(user.bestMatchScore, p.score),
+              longestWord: nextLongest,
+              currentStreak: nextStreak,
+              bestStreak: nextBestStreak,
+              lastSeenAt: new Date(),
+            },
+          });
+        }
       }
 
       return created.id;
