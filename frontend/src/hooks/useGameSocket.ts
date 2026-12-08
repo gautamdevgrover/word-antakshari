@@ -62,6 +62,8 @@ function clearSession(): void {
 export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
+  const currentRoomCodeRef = useRef<string | null>(null);
+  const lastRoomMetaRef = useRef<{ turnId: string | null; status: string } | null>(null);
   const onMatchEndedRef = useRef(onMatchEnded);
   onMatchEndedRef.current = onMatchEnded;
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -174,6 +176,11 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
         reconnectToken?: string;
       }) => {
         currentPlayerIdRef.current = player.id;
+        currentRoomCodeRef.current = room.roomCode;
+        lastRoomMetaRef.current = {
+          turnId: room.currentTurnPlayerId,
+          status: room.status,
+        };
         saveSession(room.roomCode, player.id, reconnectToken);
         setRoomState(room);
         setCurrentPlayer(player);
@@ -197,6 +204,11 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
         reconnectToken?: string;
       }) => {
         currentPlayerIdRef.current = player.id;
+        currentRoomCodeRef.current = room.roomCode;
+        lastRoomMetaRef.current = {
+          turnId: room.currentTurnPlayerId,
+          status: room.status,
+        };
         saveSession(room.roomCode, player.id, reconnectToken ?? readSession()?.reconnectToken);
         setRoomState(room);
         setCurrentPlayer(player);
@@ -211,6 +223,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     socket.on("room:rejoin-failed", () => {
       clearSession();
       currentPlayerIdRef.current = null;
+      currentRoomCodeRef.current = null;
+      lastRoomMetaRef.current = null;
       setRoomState(null);
       setCurrentPlayer(null);
     });
@@ -220,21 +234,27 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     });
 
     socket.on("room:updated", (room: RoomState) => {
-      setRoomState((prevRoom) => {
-        if (prevRoom?.status === "game_over" && room.status === "active") {
-          setLatestChatMessage(null);
-        }
-        if (prevRoom?.status !== "game_over" && room.status === "game_over") {
-          onMatchEndedRef.current?.();
-        }
-        if (
-          prevRoom?.currentTurnPlayerId !== room.currentTurnPlayerId ||
-          room.status !== "active"
-        ) {
-          clearOpponentTyping();
-        }
-        return room;
-      });
+      const prevMeta = lastRoomMetaRef.current;
+      currentRoomCodeRef.current = room.roomCode;
+      lastRoomMetaRef.current = {
+        turnId: room.currentTurnPlayerId,
+        status: room.status,
+      };
+
+      if (prevMeta?.status === "game_over" && room.status === "active") {
+        setLatestChatMessage(null);
+      }
+      if (prevMeta?.status !== "game_over" && room.status === "game_over") {
+        onMatchEndedRef.current?.();
+      }
+      if (
+        prevMeta?.turnId !== room.currentTurnPlayerId ||
+        room.status !== "active"
+      ) {
+        clearOpponentTyping();
+      }
+
+      setRoomState(room);
       setCurrentPlayer((prev) => {
         if (!prev) return prev;
         const updated = room.players.find((p) => p.id === prev.id);
@@ -402,17 +422,15 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     [roomState]
   );
 
-  const emitTyping = useCallback(
-    (isTyping: boolean, draft?: string) => {
-      if (!socketRef.current || !roomState) return;
-      socketRef.current.emit("typing:status", {
-        roomCode: roomState.roomCode,
-        isTyping,
-        draft: isTyping ? draft || "" : "",
-      });
-    },
-    [roomState]
-  );
+  const emitTyping = useCallback((isTyping: boolean, draft?: string) => {
+    const roomCode = currentRoomCodeRef.current;
+    if (!socketRef.current || !roomCode) return;
+    socketRef.current.emit("typing:status", {
+      roomCode,
+      isTyping,
+      draft: isTyping ? draft || "" : "",
+    });
+  }, []);
 
   const requestRematch = useCallback(() => {
     if (!socketRef.current || !roomState) return;
@@ -442,6 +460,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     }
     clearSession();
     currentPlayerIdRef.current = null;
+    currentRoomCodeRef.current = null;
+    lastRoomMetaRef.current = null;
     setRoomState(null);
     setCurrentPlayer(null);
     setLatestChatMessage(null);

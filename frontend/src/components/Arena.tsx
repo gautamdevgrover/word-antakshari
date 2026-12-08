@@ -505,11 +505,15 @@ export function Arena({
   }, [roomState.lastEvent, stopTypingSignal]);
 
   const anyOpponentTyping = Object.keys(typingDrafts).some((id) => id in typingDrafts);
+  const firstTypingDraftValue = Object.values(typingDrafts).find((v) => v.length > 0) || "";
 
-  // Scroll word chain smoothly when words arrive or opponent starts typing
+  // Scroll word chain smoothly when words arrive or opponent types live (keeps bubble visible above open keyboard)
   useEffect(() => {
-    scrollChatToBottom(true);
-  }, [roomState.wordChain.length, anyOpponentTyping, scrollChatToBottom]);
+    const raf = requestAnimationFrame(() => {
+      scrollChatToBottom(false);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [roomState.wordChain.length, anyOpponentTyping, firstTypingDraftValue, scrollChatToBottom]);
 
   // Keep visible text scrolled so caret remains visible on long words
   useEffect(() => {
@@ -1203,7 +1207,7 @@ export function Arena({
                   )}
                   <div
                     className={`relative max-w-full rounded-2xl px-3.5 py-2 text-white shadow-sm ${theme.typingBg} ${
-                      typingDraft ? "border border-dashed border-white/60 bg-opacity-90" : ""
+                      typingDraft ? "border border-dashed border-white/75" : ""
                     }`}
                   >
                     {typingDraft ? (
