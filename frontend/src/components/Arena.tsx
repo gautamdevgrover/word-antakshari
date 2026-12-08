@@ -175,6 +175,7 @@ export function Arena({
   const awayGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const awayStartedAtRef = useRef<number | null>(null);
   const violationReportedForLeaveRef = useRef<boolean>(false);
+  const prevIsMyTurnRef = useRef<boolean>(false);
   const isCurrentlyTypingRef = useRef<boolean>(false);
   const lastEventTsRef = useRef<number | null>(null);
   const lastTickTurnSecRef = useRef<number | null>(null);
@@ -399,6 +400,23 @@ export function Arena({
     prevStatusRef.current = roomState.status;
   }, [roomState.status, stopTypingSignal]);
 
+  // Clear partial draft when turn ends and keep input ready when turn returns (without toggling readOnly)
+  useEffect(() => {
+    if (!isMyTurn) {
+      setWordInput("");
+      setCaretPos(0);
+    } else if (
+      roomState.status === "active" &&
+      !prevIsMyTurnRef.current &&
+      !peekWord &&
+      !confirmQuitOpen &&
+      !strikeWarningOpen
+    ) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    prevIsMyTurnRef.current = isMyTurn;
+  }, [isMyTurn, roomState.status, peekWord, confirmQuitOpen, strikeWarningOpen]);
+
   // Clear input as soon as a word is accepted, without touching keyboard focus
   useEffect(() => {
     if (roomState.wordChain.length > prevChainLenRef.current) {
@@ -561,11 +579,15 @@ export function Arena({
     if (!isMyTurn || !wordInput.trim() || roomState.status !== "active") return;
     stopTypingSignal();
     onSubmitWord(wordInput.trim());
+    requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
   }, [isMyTurn, wordInput, roomState.status, stopTypingSignal, onSubmitWord]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     unlockAudio();
     if (!isMyTurn || roomState.status !== "active") {
+      e.target.value = "";
       return;
     }
 
@@ -1322,7 +1344,7 @@ export function Arena({
               inputMode="text"
               name={`otp_word_${roomState.roomCode}`}
               value={wordInput}
-              readOnly={!isMyTurn || roomState.status !== "active"}
+              readOnly={roomState.status !== "active"}
               onFocus={() => {
                 unlockAudio();
                 setIsFocused(true);
@@ -1333,6 +1355,10 @@ export function Arena({
               }}
               onChange={handleInputChange}
               onBeforeInput={(e) => {
+                if (!isMyTurn || roomState.status !== "active") {
+                  e.preventDefault();
+                  return;
+                }
                 const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || "";
                 if (
                   inputType.startsWith("insertFromPaste") ||
