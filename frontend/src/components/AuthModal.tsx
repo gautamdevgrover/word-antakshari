@@ -1,6 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import {
+  ArcadeBackdrop,
+  FOCUS_RING,
+  GLASS_CARD,
+  HeroBrand,
+  TactileButton,
+  cx,
+} from "./WordBrand";
 
 interface AuthModalProps {
   onClose?: () => void;
@@ -21,6 +29,8 @@ export function AuthModal({ onClose, inviteRoomCode, onLogin, onSignup }: AuthMo
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const creating = tab === "signup";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,55 +54,67 @@ export function AuthModal({ onClose, inviteRoomCode, onLogin, onSignup }: AuthMo
   const card = (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-white shadow-2xl animate-pop-in"
+      className={cx(
+        GLASS_CARD,
+        "w-full bg-[#0D1513]/95 p-5 text-white shadow-2xl",
+        onClose
+          ? "rounded-b-none rounded-t-[28px] sm:max-w-[400px] sm:rounded-[28px]"
+          : "max-w-[400px]"
+      )}
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-black">
-          {tab === "login" ? "Sign In" : "Create Account"}
+        <h2 className="text-xl font-bold text-white">
+          {creating ? "Claim your username" : "Welcome back"}
         </h2>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-xs font-bold text-neutral-300 hover:bg-white/20"
+            className={cx(
+              "flex h-9 w-9 items-center justify-center rounded-full border border-white/10 text-white/60 hover:text-white",
+              FOCUS_RING
+            )}
           >
             ✕
           </button>
         )}
       </div>
-      <p className="mt-1 text-xs text-neutral-400">
+
+      <p className="mt-1 text-xs text-white/55">
         {inviteRoomCode
           ? `Sign in or create an account to join Room #${inviteRoomCode}.`
-          : "Sign in or create an account to play, track stats & invite friends."}
+          : "Sign in or create an account to play, track stats & challenge friends."}
       </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl bg-black/50 p-1">
+      <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/40 p-1">
         <button
           type="button"
+          aria-pressed={tab === "login"}
           onClick={() => {
             setTab("login");
             setError(null);
           }}
-          className={`rounded-lg py-2 text-xs font-bold transition ${
-            tab === "login"
-              ? "bg-emerald-600 text-white"
-              : "text-neutral-400 hover:text-white"
-          }`}
+          className={cx(
+            "h-10 rounded-xl text-sm font-bold transition",
+            tab === "login" ? "bg-white/[0.11] text-white" : "text-white/50 hover:text-white",
+            FOCUS_RING
+          )}
         >
           Sign In
         </button>
         <button
           type="button"
+          aria-pressed={tab === "signup"}
           onClick={() => {
             setTab("signup");
             setError(null);
           }}
-          className={`rounded-lg py-2 text-xs font-bold transition ${
-            tab === "signup"
-              ? "bg-emerald-600 text-white"
-              : "text-neutral-400 hover:text-white"
-          }`}
+          className={cx(
+            "h-10 rounded-xl text-sm font-bold transition",
+            tab === "signup" ? "bg-white/[0.11] text-white" : "text-white/50 hover:text-white",
+            FOCUS_RING
+          )}
         >
           Create Account
         </button>
@@ -100,111 +122,116 @@ export function AuthModal({ onClose, inviteRoomCode, onLogin, onSignup }: AuthMo
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-3">
         {error && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300">
+          <div
+            role="alert"
+            className="rounded-xl border border-[#FF4D67]/40 bg-[#FF4D67]/10 px-3 py-2.5 text-xs font-semibold text-[#FFB3BE]"
+          >
             {error}
           </div>
         )}
 
         <div>
-          <label className="block text-[11px] font-bold tracking-wider text-neutral-400 uppercase">
+          <label htmlFor="auth-username" className="mb-1.5 block text-[13px] font-medium text-white/60">
             Username
           </label>
-          <div className="mt-1 flex items-center rounded-xl border border-white/15 bg-black/60 px-3">
-            <span className="text-sm font-bold text-emerald-400">@</span>
+          <div className="flex h-12 items-center rounded-xl border border-white/10 bg-black/50 px-3 focus-within:border-[#2EE59D] focus-within:ring-2 focus-within:ring-[#2EE59D]/20">
+            <span className="font-mono text-sm font-bold text-[#7BFFC8]">@</span>
             <input
+              id="auth-username"
               type="text"
               required
               minLength={3}
               maxLength={16}
-              placeholder="gautam_dev"
+              placeholder="wordsmith_07"
+              autoComplete="username"
+              autoCapitalize="none"
               value={username}
               onChange={(e) =>
                 setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))
               }
-              className="w-full bg-transparent px-1.5 py-2.5 text-sm font-semibold text-white placeholder:text-neutral-600 focus:outline-none"
+              className="h-full w-full min-w-0 bg-transparent px-1.5 text-base font-semibold text-white placeholder:text-white/25 focus:outline-none"
             />
           </div>
         </div>
 
-        {tab === "signup" && (
+        {creating && (
           <div>
-            <label className="block text-[11px] font-bold tracking-wider text-neutral-400 uppercase">
-              Display Name
+            <label htmlFor="auth-name" className="mb-1.5 block text-[13px] font-medium text-white/60">
+              Display name
             </label>
             <input
+              id="auth-name"
               type="text"
               required
               minLength={2}
               maxLength={18}
-              placeholder="Gautam"
+              placeholder="Shown at the table"
+              autoComplete="nickname"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2.5 text-sm font-semibold text-white placeholder:text-neutral-600 focus:border-emerald-500 focus:outline-none"
+              className="h-12 w-full rounded-xl border border-white/10 bg-black/50 px-3.5 text-base font-semibold text-white placeholder:text-white/25 focus:border-[#2EE59D] focus:outline-none focus:ring-2 focus:ring-[#2EE59D]/20"
             />
           </div>
         )}
 
         <div>
-          <label className="block text-[11px] font-bold tracking-wider text-neutral-400 uppercase">
+          <label htmlFor="auth-password" className="mb-1.5 block text-[13px] font-medium text-white/60">
             Password
           </label>
-          <div className="mt-1 flex items-center rounded-xl border border-white/15 bg-black/60 px-3">
+          <div className="flex h-12 items-center rounded-xl border border-white/10 bg-black/50 pl-3.5 pr-2 focus-within:border-[#2EE59D] focus-within:ring-2 focus-within:ring-[#2EE59D]/20">
             <input
+              id="auth-password"
               type={showPassword ? "text" : "password"}
               required
               minLength={6}
               maxLength={72}
               placeholder="At least 6 characters"
+              autoComplete={creating ? "new-password" : "current-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-transparent py-2.5 text-sm font-semibold text-white placeholder:text-neutral-600 focus:outline-none"
+              className="h-full w-full min-w-0 bg-transparent text-base font-semibold text-white placeholder:text-white/25 focus:outline-none"
             />
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              className="ml-2 text-xs font-semibold text-neutral-400 hover:text-white"
+              className={cx(
+                "rounded px-2 py-1 text-xs font-bold text-white/50 hover:text-white",
+                FOCUS_RING
+              )}
             >
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="mt-2 w-full rounded-2xl bg-emerald-600 py-3 text-sm font-black text-white shadow-lg transition active:scale-95 hover:bg-emerald-500 disabled:opacity-50"
-        >
+        <TactileButton type="submit" disabled={submitting} className="mt-2">
           {submitting
-            ? "Please wait..."
-            : tab === "login"
-            ? "Sign In 🚀"
-            : "Create Account 🎮"}
-        </button>
+            ? "Please wait…"
+            : creating
+            ? "Create Account"
+            : "Sign In"}
+        </TactileButton>
       </form>
     </div>
   );
 
   if (!onClose) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-8">
-        <header className="mb-5 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100/80 px-3 py-1 text-xs font-bold tracking-widest text-emerald-900 uppercase">
-            <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse"></span>
-            2–4 Players • Account Required
+      <ArcadeBackdrop>
+        <main className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col justify-center px-4 py-6 lg:grid lg:grid-cols-[1fr_400px] lg:items-center lg:gap-14 lg:px-8">
+          <div className="mb-6 lg:mb-0">
+            <HeroBrand compact />
           </div>
-          <h1 className="mt-3 text-4xl font-black text-emerald-950 leading-tight">
-            Word Antakshari
-          </h1>
-        </header>
-        <div className="flex justify-center">{card}</div>
-      </main>
+          <div className="flex justify-center">{card}</div>
+        </main>
+      </ArcadeBackdrop>
     );
   }
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4"
     >
       {card}
     </div>

@@ -154,7 +154,7 @@ export function FriendsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[88dvh] w-full max-w-md flex-col rounded-3xl border border-white/15 bg-neutral-900 p-4 text-white shadow-2xl animate-pop-in"
+        className="flex max-h-[88dvh] w-full max-w-md flex-col rounded-3xl border border-white/10 bg-[#0D1513]/95 p-4 text-white shadow-2xl backdrop-blur-2xl animate-pop-in"
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <h2 className="text-base font-black">
@@ -171,12 +171,12 @@ export function FriendsModal({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-black/50 p-1 text-[11px] font-bold">
+        <div className="mt-3 grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-black/40 p-1 text-[11px] font-bold">
           <button
             type="button"
             onClick={() => setTab("friends")}
-            className={`rounded-lg py-1.5 transition ${
-              tab === "friends" ? "bg-emerald-600 text-white" : "text-neutral-400"
+            className={`rounded-xl py-1.5 transition ${
+              tab === "friends" ? "bg-[#2EE59D]/20 text-[#7BFFC8]" : "text-white/55 hover:text-white"
             }`}
           >
             Friends
@@ -184,13 +184,13 @@ export function FriendsModal({
           <button
             type="button"
             onClick={() => setTab("requests")}
-            className={`relative rounded-lg py-1.5 transition ${
-              tab === "requests" ? "bg-emerald-600 text-white" : "text-neutral-400"
+            className={`relative rounded-xl py-1.5 transition ${
+              tab === "requests" ? "bg-[#2EE59D]/20 text-[#7BFFC8]" : "text-white/55 hover:text-white"
             }`}
           >
             Requests
             {incoming.length > 0 && (
-              <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.2 text-[9px] text-white">
+              <span className="ml-1 rounded-full bg-[#FF4D67] px-1.5 py-0.2 text-[9px] text-white">
                 {incoming.length}
               </span>
             )}
@@ -198,8 +198,8 @@ export function FriendsModal({
           <button
             type="button"
             onClick={() => setTab("search")}
-            className={`rounded-lg py-1.5 transition ${
-              tab === "search" ? "bg-emerald-600 text-white" : "text-neutral-400"
+            className={`rounded-xl py-1.5 transition ${
+              tab === "search" ? "bg-[#2EE59D]/20 text-[#7BFFC8]" : "text-white/55 hover:text-white"
             }`}
           >
             Add +
@@ -207,8 +207,8 @@ export function FriendsModal({
           <button
             type="button"
             onClick={() => setTab("leaderboard")}
-            className={`rounded-lg py-1.5 transition ${
-              tab === "leaderboard" ? "bg-emerald-600 text-white" : "text-neutral-400"
+            className={`rounded-xl py-1.5 transition ${
+              tab === "leaderboard" ? "bg-[#2EE59D]/20 text-[#7BFFC8]" : "text-white/55 hover:text-white"
             }`}
           >
             Ranks 🏆

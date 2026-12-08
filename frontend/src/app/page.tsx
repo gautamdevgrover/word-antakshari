@@ -106,9 +106,9 @@ export default function Home() {
 
   if (authLoading) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md items-center justify-center px-4">
-        <p className="text-sm font-bold text-emerald-900 animate-pulse">
-          Loading Word Antakshari...
+      <main className="mx-auto flex min-h-dvh w-full items-center justify-center bg-[#070B0A] px-4">
+        <p className="text-sm font-bold text-[#7BFFC8] animate-pulse">
+          Loading Word Antakshari…
         </p>
       </main>
     );
@@ -128,13 +128,13 @@ export default function Home() {
     <>
       {/* Live Room Invite Toast */}
       {incomingInvite && !inActiveArena && (
-        <div className="fixed inset-x-0 top-3 z-50 mx-auto w-[92%] max-w-md rounded-2xl border border-emerald-400/50 bg-neutral-900/95 p-3 text-white shadow-2xl backdrop-blur-xs animate-pop-in">
+        <div className="fixed inset-x-0 top-3 z-50 mx-auto w-[92%] max-w-md rounded-2xl border border-[#2EE59D]/45 bg-[#0D1513]/95 p-3 text-white shadow-2xl backdrop-blur-xl animate-pop-in">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-xs font-black text-emerald-300">
+              <p className="truncate text-xs font-black text-[#7BFFC8]">
                 🎮 Match Invite from @{incomingInvite.fromUser.username}
               </p>
-              <p className="text-[11px] text-neutral-300">
+              <p className="text-[11px] text-white/65">
                 {incomingInvite.fromUser.displayName} • {incomingInvite.maxPlayers}P •{" "}
                 {Math.round(incomingInvite.matchDurationSeconds / 60)}m (#{incomingInvite.roomCode})
               </p>
@@ -143,7 +143,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => handleJoinRoomCode(incomingInvite.roomCode)}
-                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-500"
+                className="rounded-xl bg-[#2EE59D] px-3 py-1.5 text-xs font-black text-[#04140D] hover:bg-[#5CF5B8]"
               >
                 Join
               </button>

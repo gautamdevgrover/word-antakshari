@@ -52,7 +52,7 @@ export function ProfileModal({ user, onClose, onLogout }: ProfileModalProps) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[88dvh] w-full max-w-md flex-col rounded-3xl border border-white/15 bg-neutral-900 p-4 text-white shadow-2xl animate-pop-in"
+        className="flex max-h-[88dvh] w-full max-w-md flex-col rounded-3xl border border-white/10 bg-[#0D1513]/95 p-4 text-white shadow-2xl backdrop-blur-2xl animate-pop-in"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -66,7 +66,7 @@ export function ProfileModal({ user, onClose, onLogout }: ProfileModalProps) {
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-base font-black">{user.displayName}</h2>
-              <p className="truncate text-xs font-semibold text-emerald-400">
+              <p className="truncate text-xs font-semibold text-[#7BFFC8]">
                 @{user.username}
               </p>
             </div>

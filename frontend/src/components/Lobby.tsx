@@ -1,7 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { unlockAudio } from "../lib/sound";
+import {
+  ArcadeBackdrop,
+  FOCUS_RING,
+  GLASS_CARD,
+  HeroBrand,
+  TactileButton,
+  WordTile,
+  cx,
+} from "./WordBrand";
 import type {
   BotDifficulty,
   MatchDurationSeconds,
@@ -40,30 +49,106 @@ interface LobbyProps {
   onOpenFriends: (tab?: "friends" | "requests" | "search" | "leaderboard") => void;
 }
 
-const DURATION_OPTIONS: { seconds: MatchDurationSeconds; label: string; tag: string }[] = [
-  { seconds: 180, label: "3 Min", tag: "Quick" },
-  { seconds: 300, label: "5 Min", tag: "Classic" },
-  { seconds: 600, label: "10 Min", tag: "Long" },
+const DURATION_OPTIONS: { value: MatchDurationSeconds; label: string }[] = [
+  { value: 180, label: "3m" },
+  { value: 300, label: "5m" },
+  { value: 600, label: "10m" },
 ];
 
-const PLAYER_COUNT_OPTIONS: { count: MaxPlayersOption; label: string; tag: string }[] = [
-  { count: 2, label: "2 Players", tag: "1v1" },
-  { count: 3, label: "3 Players", tag: "Trio" },
-  { count: 4, label: "4 Players", tag: "Squad" },
+const PLAYER_COUNT_OPTIONS: { value: MaxPlayersOption; label: string }[] = [
+  { value: 2, label: "2P" },
+  { value: 3, label: "3P" },
+  { value: 4, label: "4P" },
 ];
 
-const BOT_DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string; tag: string }[] = [
-  { value: "easy", label: "Easy", tag: "Chill" },
-  { value: "medium", label: "Medium", tag: "Smart" },
-  { value: "hard", label: "Hard", tag: "Pro" },
+const BOT_DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string }[] = [
+  { value: "easy", label: "Easy" },
+  { value: "medium", label: "Medium" },
+  { value: "hard", label: "Hard" },
 ];
 
-const SEAT_BADGE_CLASSES = [
-  "bg-emerald-800",
-  "bg-sky-700",
-  "bg-violet-700",
-  "bg-amber-600",
+const QUICK_BOT_BUTTONS: { value: BotDifficulty; short: string; label: string }[] = [
+  { value: "easy", short: "Easy", label: "Easy" },
+  { value: "medium", short: "Med", label: "Medium" },
+  { value: "hard", short: "Hard", label: "Hard" },
 ];
+
+function Chips<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+  mono,
+  isOptionDisabled,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (next: T) => void;
+  disabled?: boolean;
+  mono?: boolean;
+  isOptionDisabled?: (val: T) => boolean;
+}) {
+  return (
+    <fieldset disabled={disabled}>
+      <legend className="mb-2 text-[13px] font-medium text-white/60">{label}</legend>
+      <div className="grid grid-cols-3 gap-2">
+        {options.map((opt) => {
+          const optDisabled = Boolean(disabled || isOptionDisabled?.(opt.value));
+          const active = value === opt.value;
+          return (
+            <button
+              key={String(opt.value)}
+              type="button"
+              disabled={optDisabled}
+              aria-pressed={active}
+              onClick={() => onChange(opt.value)}
+              className={cx(
+                "h-11 rounded-xl border text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40",
+                mono && "font-mono",
+                active
+                  ? "border-[#2EE59D]/70 bg-[#2EE59D]/[0.14] text-[#7BFFC8]"
+                  : "border-white/10 bg-black/30 text-white/60 enabled:hover:text-white",
+                FOCUS_RING
+              )}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function SeatTag({ tone, children }: { tone: "host" | "ready" | "bot"; children: string }) {
+  const tones = {
+    host: "bg-amber-300/[0.14] text-amber-200",
+    ready: "bg-[#2EE59D]/[0.14] text-[#7BFFC8]",
+    bot: "bg-cyan-300/[0.14] text-cyan-200",
+  };
+  return (
+    <span className={cx("shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold", tones[tone])}>
+      {children}
+    </span>
+  );
+}
+
+function Toast({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 bottom-32 z-40 flex justify-center px-4"
+    >
+      <span className="rounded-full border border-white/10 bg-[#15201D] px-4 py-2 text-sm font-medium text-white shadow-2xl">
+        {text}
+      </span>
+    </div>
+  );
+}
 
 export function Lobby({
   roomState,
@@ -90,11 +175,25 @@ export function Lobby({
   const [matchDuration, setMatchDuration] = useState<MatchDurationSeconds>(300);
   const [maxPlayers, setMaxPlayers] = useState<MaxPlayersOption>(2);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("medium");
-  const [copied, setCopied] = useState(false);
-  const [mode, setMode] = useState<"bot" | "create" | "join">("create");
+  const [mode, setMode] = useState<"solo" | "create" | "join">("solo");
+  const [joinError, setJoinError] = useState("");
+  const [toast, setToast] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
   >(null);
+
+  const notify = (text: string) => {
+    setToast(text);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 2000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (authUser?.displayName) {
@@ -110,7 +209,7 @@ export function Lobby({
     const params = new URLSearchParams(window.location.search);
     const code = params.get("room");
     if (code) {
-      setRoomCodeInput(code.toUpperCase());
+      setRoomCodeInput(code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5));
       setMode("join");
     }
 
@@ -130,6 +229,9 @@ export function Lobby({
     };
   }, []);
 
+  const resolvedPlayerName =
+    playerName.trim() || authUser?.displayName || authUser?.username || "Player";
+
   const handleInstallApp = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -139,701 +241,524 @@ export function Lobby({
     }
   };
 
-  const handleNameChange = (val: string) => {
-    setPlayerName(val);
-    localStorage.setItem("word_antakshari_name", val);
+  const handleStartBot = (e: React.FormEvent) => {
+    e.preventDefault();
+    unlockAudio();
+    if (!isConnected) return;
+    onCreateBotRoom(resolvedPlayerName, matchDuration, botDifficulty);
   };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     unlockAudio();
-    if (!playerName.trim()) return;
-    onCreateRoom(playerName.trim(), matchDuration, maxPlayers);
-  };
-
-  const handleStartBot = (e: React.FormEvent) => {
-    e.preventDefault();
-    unlockAudio();
-    if (!playerName.trim()) return;
-    onCreateBotRoom(playerName.trim(), matchDuration, botDifficulty);
+    if (!isConnected) return;
+    onCreateRoom(resolvedPlayerName, matchDuration, maxPlayers);
   };
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     unlockAudio();
-    if (!playerName.trim() || !roomCodeInput.trim()) return;
-    onJoinRoom(roomCodeInput.trim().toUpperCase(), playerName.trim());
+    if (roomCodeInput.length < 5) {
+      setJoinError(`Enter all 5 characters. ${5 - roomCodeInput.length} to go.`);
+      return;
+    }
+    setJoinError("");
+    onJoinRoom(roomCodeInput.trim().toUpperCase(), resolvedPlayerName);
   };
 
-  const handleCopyLink = async () => {
+  const copyText = async (text: string, doneMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(doneMsg);
+    } catch {
+      notify("Couldn't copy automatically.");
+    }
+  };
+
+  const handleShareLink = async () => {
     if (!roomState) return;
     const shareUrl = `${window.location.origin}/?room=${roomState.roomCode}`;
-
     if (navigator.share) {
       try {
         await navigator.share({
           title: "Word Antakshari",
-          text: `Join my Word Antakshari game! Room code: ${roomState.roomCode}`,
+          text: `Join my Word Antakshari room: ${roomState.roomCode}`,
           url: shareUrl,
         });
         return;
       } catch {
-        // User cancelled or share failed, fallback to copy
+        // Cancelled or fallback
       }
     }
-
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // Ignore clipboard fallback
-    }
+    await copyText(shareUrl, "Link copied");
   };
 
   // Waiting Room View
   if (roomState && roomState.status === "waiting") {
     const isHost = currentPlayer?.id === roomState.hostId;
     const roomMaxPlayers = roomState.maxPlayers || 2;
-    const canStart = roomState.players.length >= 2;
     const emptySlots = Math.max(0, roomMaxPlayers - roomState.players.length);
-    const durationMinutes = Math.round((roomState.matchDurationSeconds || 300) / 60);
+    const canStart = isHost && roomState.players.length >= 2;
+    const roomHasBot = roomState.players.some((p) => p.isBot);
 
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-8">
-        <header className="text-center">
-          <p className="text-xs font-bold tracking-widest text-emerald-800 uppercase">
-            Word Antakshari • Room Lobby
-          </p>
-          <h1 className="mt-2 text-3xl font-extrabold text-emerald-950">Room Code</h1>
-          <div className="mt-3 inline-flex items-center justify-center gap-1 rounded-2xl border-2 border-emerald-800/30 bg-white px-6 py-3 shadow-sm">
-            <span className="font-mono text-3xl font-black tracking-wider text-emerald-900">
-              {roomState.roomCode}
-            </span>
-          </div>
-
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
+      <ArcadeBackdrop>
+        <main className="mx-auto w-full max-w-[430px] px-4 pb-40 pt-4 lg:grid lg:max-w-4xl lg:grid-cols-2 lg:items-start lg:gap-6 lg:px-8 lg:pt-12">
+          <section>
             <button
-              onClick={handleCopyLink}
               type="button"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition active:scale-95"
+              onClick={() => void copyText(roomState.roomCode, "Code copied")}
+              aria-label={`Copy room code ${roomState.roomCode.split("").join(" ")}`}
+              className={cx(
+                GLASS_CARD,
+                "w-full px-4 pb-4 pt-4 text-center transition active:scale-[0.99]",
+                FOCUS_RING
+              )}
             >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
-                />
-              </svg>
-              {copied ? "Link Copied!" : "Share Link"}
+              <span className="text-[13px] font-medium text-white/60">
+                Room code, tap to copy
+              </span>
+              <span aria-hidden="true" className="mt-3 flex justify-center gap-2">
+                {roomState.roomCode.split("").map((ch, i) => (
+                  <WordTile
+                    key={`${ch}-${i}`}
+                    ch={ch}
+                    className="!h-[58px] !w-[50px] !text-[32px] font-mono sm:!h-[62px] sm:!w-[54px] sm:!text-[34px]"
+                  />
+                ))}
+              </span>
             </button>
 
-            {authUser && (
-              <button
-                onClick={() => onOpenFriends("friends")}
-                type="button"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-800/30 bg-white px-3.5 py-2 text-xs font-bold text-emerald-900 shadow-sm transition active:scale-95 hover:bg-emerald-50"
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <TactileButton variant="ghost" onClick={() => void handleShareLink()}>
+                <span>🔗</span>
+                <span>Share link</span>
+              </TactileButton>
+              <TactileButton
+                variant="ghost"
+                onClick={() => (authUser ? onOpenFriends("friends") : onOpenAuth())}
               >
                 <span>👋</span>
-                <span>Invite Friend</span>
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Players & Match Settings */}
-        <section className="my-auto space-y-3.5 py-3">
-          {errorMessage && (
-            <div className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700 border border-red-200">
-              {errorMessage}
-            </div>
-          )}
-
-          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold tracking-wider text-emerald-900/70 uppercase">
-                Players ({roomState.players.length} / {roomMaxPlayers})
-              </h2>
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
-                {roomMaxPlayers}P Mode
-              </span>
+                <span>Invite friend</span>
+              </TactileButton>
             </div>
 
-            {isHost && (
-              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-                {PLAYER_COUNT_OPTIONS.map((opt) => {
-                  const active = roomMaxPlayers === opt.count;
-                  const disabled = opt.count < roomState.players.length;
-                  return (
-                    <button
-                      key={opt.count}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onUpdateMaxPlayers(opt.count)}
-                      className={`rounded-xl border py-1.5 text-xs font-bold transition disabled:opacity-40 ${
-                        active
-                          ? "border-emerald-700 bg-emerald-800 text-white shadow-xs"
-                          : "border-emerald-900/15 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-100/60"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+            {errorMessage && (
+              <div
+                role="alert"
+                className="mt-3 rounded-2xl border border-[#FF4D67]/40 bg-[#FF4D67]/10 px-3.5 py-2.5 text-center text-xs font-semibold text-[#FFB3BE]"
+              >
+                {errorMessage}
               </div>
             )}
+          </section>
 
-            <div className="mt-3 space-y-2">
-              {roomState.players.map((p, idx) => {
-                const isRoomHost = p.id === roomState.hostId;
-                const badgeClass = SEAT_BADGE_CLASSES[idx % SEAT_BADGE_CLASSES.length];
-                return (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3.5 py-2 border border-emerald-200"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
+          <div className="mt-4 space-y-4 lg:mt-0">
+            <section className={cx(GLASS_CARD, "p-3.5")} aria-label="Players">
+              <div className="mb-2.5 flex items-baseline justify-between px-1">
+                <h2 className="text-base font-bold text-white">Players</h2>
+                <span className="font-mono text-sm font-bold text-[#7BFFC8]">
+                  {roomState.players.length}/{roomMaxPlayers}
+                </span>
+              </div>
+
+              {isHost && (
+                <div className="mb-3">
+                  <Chips
+                    label="Room size"
+                    options={PLAYER_COUNT_OPTIONS}
+                    value={roomMaxPlayers}
+                    onChange={(next) => onUpdateMaxPlayers(next)}
+                    isOptionDisabled={(val) => val < roomState.players.length}
+                    mono
+                  />
+                </div>
+              )}
+
+              <ul className="space-y-2">
+                {roomState.players.map((p) => {
+                  const isRoomHost = p.id === roomState.hostId;
+                  const isMe = p.id === currentPlayer?.id;
+                  return (
+                    <li
+                      key={p.id}
+                      className="flex h-14 items-center gap-3 rounded-2xl border border-white/10 bg-black/30 px-3"
+                    >
                       <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${badgeClass} text-xs font-bold text-white`}
-                      >
-                        P{idx + 1}
-                      </span>
-                      <div className="flex items-center min-w-0">
-                        <span className="font-semibold text-emerald-950 truncate">
-                          {p.name}
-                        </span>
-                        {p.id === currentPlayer?.id && (
-                          <span className="ml-1.5 shrink-0 text-xs font-medium text-emerald-700">
-                            (You)
-                          </span>
+                        className={cx(
+                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-bold",
+                          p.isBot
+                            ? "bg-cyan-300/[0.14] text-lg"
+                            : "bg-[#EDE7D6] text-[#151A18]"
                         )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-semibold text-emerald-900">
-                        {isRoomHost ? "Host" : p.isBot ? "Bot" : "Ready"}
+                      >
+                        {p.isBot ? "🤖" : p.name.slice(0, 1).toUpperCase()}
                       </span>
-                      {isHost && p.isBot && (
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-bold text-white">
+                        {p.name}
+                        {isMe && <span className="font-medium text-white/45"> (you)</span>}
+                      </span>
+                      {isRoomHost ? (
+                        <SeatTag tone="host">Host</SeatTag>
+                      ) : p.isBot ? (
+                        <SeatTag tone="bot">Bot</SeatTag>
+                      ) : (
+                        <SeatTag tone="ready">Ready</SeatTag>
+                      )}
+                      {p.isBot && isHost && (
                         <button
                           type="button"
-                          onClick={() => onRemoveBot(p.id)}
                           aria-label={`Remove ${p.name}`}
-                          className="flex h-6 w-6 items-center justify-center rounded-full bg-rose-100 text-xs font-black text-rose-700 transition active:scale-90 hover:bg-rose-200"
+                          onClick={() => onRemoveBot(p.id)}
+                          className={cx(
+                            "-mr-1 flex h-9 w-9 items-center justify-center rounded-lg text-white/50 transition hover:bg-[#FF4D67]/20 hover:text-[#FF8A9B]",
+                            FOCUS_RING
+                          )}
                         >
                           ✕
                         </button>
                       )}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {Array.from({ length: emptySlots }).map((_, emptyIdx) => {
-                const seatNum = roomState.players.length + emptyIdx + 1;
-                return (
-                  <div
-                    key={`empty-${seatNum}`}
-                    className="flex items-center justify-between rounded-xl border border-dashed border-emerald-800/30 bg-emerald-50/40 px-3.5 py-2.5 text-emerald-900/60"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-7 w-7 animate-pulse items-center justify-center rounded-full border border-emerald-700/30 bg-white text-xs font-bold">
-                        P{seatNum}
-                      </span>
-                      <span className="text-xs font-medium">
-                        Waiting for player {seatNum} to join...
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {isHost && emptySlots > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-800/15 bg-emerald-50/70 px-3 py-2">
-                  <div className="flex items-center gap-1">
-                    {BOT_DIFFICULTY_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setBotDifficulty(opt.value)}
-                        className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
-                          botDifficulty === opt.value
-                            ? "bg-emerald-800 text-white"
-                            : "bg-white text-emerald-900/75 border border-emerald-900/15 hover:bg-emerald-100"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onAddBot(botDifficulty)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition active:scale-95 hover:bg-emerald-900"
-                  >
-                    <span>🤖</span>
-                    <span>+ Add Bot</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Match Duration Box */}
-          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold tracking-wider text-emerald-900/70 uppercase">
-                Match Duration
-              </span>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
-                ⏱ {durationMinutes} Minutes
-              </span>
-            </div>
-
-            {isHost && (
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {DURATION_OPTIONS.map((opt) => {
-                  const active = roomState.matchDurationSeconds === opt.seconds;
-                  return (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      onClick={() => onUpdateDuration(opt.seconds)}
-                      className={`rounded-xl border py-2 text-xs font-bold transition ${
-                        active
-                          ? "border-emerald-700 bg-emerald-800 text-white shadow-xs"
-                          : "border-emerald-900/15 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-100/60"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
+                    </li>
                   );
                 })}
-              </div>
-            )}
+
+                {Array.from({ length: emptySlots }, (_, i) => (
+                  <li
+                    key={`empty-${i}`}
+                    className="flex h-14 items-center justify-between gap-2 rounded-2xl border border-dashed border-white/20 pl-3 pr-2"
+                  >
+                    {isHost ? (
+                      <>
+                        <span className="text-[13px] font-medium text-white/55">+ Add bot</span>
+                        <span className="flex gap-1.5">
+                          {QUICK_BOT_BUTTONS.map((b) => (
+                            <button
+                              key={b.value}
+                              type="button"
+                              aria-label={`Add ${b.label} bot`}
+                              onClick={() => onAddBot(b.value)}
+                              className={cx(
+                                "h-9 min-w-[48px] rounded-lg border border-white/10 bg-white/[0.05] px-2 text-xs font-bold text-white/85 transition hover:border-cyan-300/60 hover:text-cyan-200",
+                                FOCUS_RING
+                              )}
+                            >
+                              {b.short}
+                            </button>
+                          ))}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[13px] font-medium text-white/40">
+                        Waiting for player {roomState.players.length + i + 1}…
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section className={cx(GLASS_CARD, "p-3.5")}>
+              <Chips
+                label={isHost ? "Match duration" : "Match duration (host picks)"}
+                options={DURATION_OPTIONS}
+                value={(roomState.matchDurationSeconds as MatchDurationSeconds) || 300}
+                onChange={(next) => onUpdateDuration(next)}
+                disabled={!isHost}
+                mono
+              />
+              <p className="mt-3 text-center text-[12px] text-white/55">
+                ⚡ {roomState.turnDurationSeconds}s per turn.{" "}
+                {roomHasBot ? (
+                  <>Speed bonus is off when playing with a Bot.</>
+                ) : (
+                  <>
+                    PvP: answer within 5s for <b className="font-mono text-[#7BFFC8]">+4</b>
+                  </>
+                )}
+              </p>
+            </section>
           </div>
+        </main>
 
-          <div className="rounded-xl bg-amber-50 p-3 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-            💡 <strong>Game rules</strong>: {durationMinutes}-minute match •{" "}
-            {roomState.turnDurationSeconds}s per turn.{" "}
-            {roomState.players.some((p) => p.isBot) ? (
-              <>
-                <strong>5s Speed Bonus is off</strong> because a Bot is in this room!
-              </>
-            ) : (
-              <>
-                Submit within <strong>5s</strong> for <strong>+4 Speed Bonus</strong>! Stay on the
-                game screen (2 app switches = forfeit).
-              </>
-            )}
+        <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#070B0A]/85 backdrop-blur-xl">
+          <div className="mx-auto max-w-[430px] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+            <TactileButton
+              disabled={!canStart}
+              onClick={() => {
+                unlockAudio();
+                onStartGame();
+              }}
+            >
+              {!isHost
+                ? "Waiting for host to start"
+                : canStart
+                ? "Start Match"
+                : "Add 1 more player to start"}
+            </TactileButton>
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className={cx(
+                "mx-auto mt-1.5 block rounded px-3 py-2 text-[13px] font-medium text-white/45 transition hover:text-[#FF8A9B]",
+                FOCUS_RING
+              )}
+            >
+              Leave room
+            </button>
           </div>
-        </section>
-
-        {/* Footer Actions */}
-        <footer className="space-y-3">
-          {canStart ? (
-            isHost ? (
-              <button
-                onClick={() => {
-                  unlockAudio();
-                  onStartGame();
-                }}
-                type="button"
-                className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 hover:bg-emerald-900"
-              >
-                {roomState.players.length < roomMaxPlayers
-                  ? `Start Match (${roomState.players.length}/${roomMaxPlayers} Joined) 🚀`
-                  : `Start ${durationMinutes}-Min Match 🚀`}
-              </button>
-            ) : (
-              <div className="rounded-xl bg-emerald-100 py-3 text-center text-sm font-semibold text-emerald-900">
-                Waiting for host to start the {durationMinutes}-min match...
-              </div>
-            )
-          ) : (
-            <div className="rounded-xl bg-emerald-50 py-3 text-center text-xs font-semibold text-emerald-900/80">
-              Share the room code or link above so friends can join!
-            </div>
-          )}
-
-          <button
-            onClick={onLeaveRoom}
-            type="button"
-            className="w-full rounded-xl py-2.5 text-xs font-semibold text-emerald-950/60 hover:text-emerald-950"
-          >
-            ← Leave Room
-          </button>
         </footer>
-      </main>
+        <Toast text={toast} />
+      </ArcadeBackdrop>
     );
   }
 
-  // Lobby Home Screen
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-4 py-6">
-      {/* Top Account & Social Bar */}
-      <div className="mb-4 flex items-center justify-between gap-2">
-        {authUser ? (
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="flex items-center gap-2 rounded-full border border-emerald-900/20 bg-white px-3 py-1.5 text-xs font-bold text-emerald-950 shadow-xs transition active:scale-95"
-          >
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-black text-white">
-              {authUser.displayName.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="truncate max-w-[110px]">@{authUser.username}</span>
-            <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] text-emerald-800">
-              {authUser.wins}W
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenAuth}
-            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition active:scale-95 hover:bg-emerald-800"
-          >
-            <span>🔐</span>
-            <span>Sign In / Save Stats</span>
-          </button>
-        )}
+  // Home Lobby Screen
+  const TABS: { id: "solo" | "create" | "join"; label: string }[] = [
+    { id: "solo", label: "Solo vs Bot 🤖" },
+    { id: "create", label: "Create Room" },
+    { id: "join", label: "Join Room" },
+  ];
 
-        <div className="flex items-center gap-1.5">
-          {authUser && (
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="rounded-full border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-900 shadow-xs transition active:scale-95"
-            >
-              📊 History
-            </button>
-          )}
+  return (
+    <ArcadeBackdrop>
+      <main className="mx-auto w-full max-w-[430px] px-4 pb-8 pt-3 lg:max-w-5xl lg:px-8 lg:pt-6">
+        {/* Top Bar */}
+        <header className="flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => onOpenFriends(authUser ? "friends" : "leaderboard")}
-            className="relative rounded-full border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-900 shadow-xs transition active:scale-95"
+            onClick={authUser ? onOpenProfile : onOpenAuth}
+            className={cx(
+              "flex h-11 min-w-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3 transition hover:bg-white/[0.08]",
+              FOCUS_RING
+            )}
           >
-            {authUser ? "👥 Friends" : "🏆 Ranks"}
-            {pendingFriendRequests > 0 && (
-              <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
-                {pendingFriendRequests}
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2EE59D] to-cyan-400 font-bold text-[#04140D]">
+              {authUser ? authUser.displayName.slice(0, 1).toUpperCase() : "?"}
+            </span>
+            <span className="truncate text-sm font-bold text-white">
+              {authUser ? `@${authUser.username}` : "Sign in"}
+            </span>
+            {authUser && (
+              <span
+                className="shrink-0 rounded-full bg-amber-300/[0.12] px-2 py-0.5 font-mono text-[11px] font-bold text-amber-200"
+                aria-label={`${authUser.wins} wins`}
+              >
+                🏆 {authUser.wins}
               </span>
             )}
           </button>
-        </div>
-      </div>
 
-      <header>
-        <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100/80 px-3 py-1 text-xs font-bold tracking-widest text-emerald-900 uppercase">
-          <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse"></span>
-          1–4 Players • Solo vs Bot & Online
-        </div>
-        <h1 className="mt-3 text-4xl font-black text-emerald-950 sm:text-5xl leading-tight">
-          Word<br />Antakshari
-        </h1>
-        <p className="mt-2 text-sm text-emerald-950/80 leading-relaxed">
-          The classic word chain game. Score more points before the match clock runs out!
-        </p>
-      </header>
-
-      <div className="my-auto space-y-4 py-4">
-        {errorMessage && (
-          <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700 border border-red-200">
-            {errorMessage}
-          </div>
-        )}
-
-        {/* Authenticated Player Identity Card */}
-        {authUser ? (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-900/15 bg-white px-4 py-3 shadow-sm">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold tracking-wider text-emerald-800/70 uppercase">
-                Signed In Player
-              </p>
-              <p className="truncate text-base font-black text-emerald-950">
-                {authUser.displayName}{" "}
-                <span className="text-xs font-bold text-emerald-700">
-                  (@{authUser.username})
+          <nav className="flex shrink-0 gap-2">
+            {authUser && (
+              <button
+                type="button"
+                aria-label="Match history and stats"
+                onClick={onOpenProfile}
+                className={cx(
+                  "flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/80 transition hover:bg-white/[0.08] hover:text-white",
+                  FOCUS_RING
+                )}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5M12 7v5l3 2" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={`Friends${pendingFriendRequests > 0 ? `, ${pendingFriendRequests} new` : ""}`}
+              onClick={() => onOpenFriends(authUser ? "friends" : "leaderboard")}
+              className={cx(
+                "relative flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/80 transition hover:bg-white/[0.08] hover:text-white",
+                FOCUS_RING
+              )}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <circle cx="9" cy="8" r="3.5" />
+                <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.5a6.5 6.5 0 0 1 3.5 5.5" />
+              </svg>
+              {pendingFriendRequests > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#070B0A] bg-[#FF4D67] px-1 font-mono text-[10px] font-bold text-white">
+                  {pendingFriendRequests}
                 </span>
-              </p>
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="font-mono text-xs font-black text-emerald-900">
-                {authUser.wins}W • {authUser.losses}L
-              </p>
-              <p className="text-[10px] font-semibold text-amber-700">
-                🔥 {authUser.bestStreak} best streak
-              </p>
-            </div>
+              )}
+            </button>
+          </nav>
+        </header>
+
+        <div className="lg:mt-16 lg:grid lg:grid-cols-[1fr_420px] lg:items-center lg:gap-16">
+          <div className="mt-6 lg:mt-0">
+            <HeroBrand />
           </div>
-        ) : (
-          <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-            <label htmlFor="playerName" className="block text-xs font-bold text-emerald-900 uppercase">
-              Your Name / Nickname
-            </label>
-            <input
-              id="playerName"
-              type="text"
-              required
-              maxLength={18}
-              placeholder="e.g. Alex"
-              value={playerName}
-              onChange={(e) => handleNameChange(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-emerald-900/20 bg-emerald-50/30 px-3.5 py-3 text-base font-semibold text-emerald-950 placeholder:text-emerald-950/40 focus:border-emerald-700 focus:bg-white focus:outline-none"
-            />
-          </div>
-        )}
 
-        {/* Mode Switcher */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-emerald-950/5 p-1">
-          <button
-            type="button"
-            onClick={() => setMode("bot")}
-            className={`rounded-xl py-2.5 text-xs sm:text-sm font-bold transition ${
-              mode === "bot"
-                ? "bg-white text-emerald-950 shadow-sm"
-                : "text-emerald-950/60 hover:text-emerald-950"
-            }`}
-          >
-            Solo vs Bot 🤖
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("create")}
-            className={`rounded-xl py-2.5 text-xs sm:text-sm font-bold transition ${
-              mode === "create"
-                ? "bg-white text-emerald-950 shadow-sm"
-                : "text-emerald-950/60 hover:text-emerald-950"
-            }`}
-          >
-            Create Room
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("join")}
-            className={`rounded-xl py-2.5 text-xs sm:text-sm font-bold transition ${
-              mode === "join"
-                ? "bg-white text-emerald-950 shadow-sm"
-                : "text-emerald-950/60 hover:text-emerald-950"
-            }`}
-          >
-            Join Room
-          </button>
+          <section className="mt-6 lg:mt-0">
+            {(!isConnected || errorMessage) && (
+              <div
+                role="alert"
+                className="mb-3 rounded-2xl border border-[#FF4D67]/40 bg-[#FF4D67]/10 px-3.5 py-2.5 text-center text-xs font-semibold text-[#FFB3BE]"
+              >
+                {errorMessage || "Connecting to game server…"}
+              </div>
+            )}
+
+            <div
+              role="tablist"
+              aria-label="Game mode"
+              className="grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/40 p-1"
+            >
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  role="tab"
+                  id={`tab-${t.id}`}
+                  aria-selected={mode === t.id}
+                  aria-controls="mode-panel"
+                  type="button"
+                  onClick={() => {
+                    setMode(t.id);
+                    setJoinError("");
+                  }}
+                  className={cx(
+                    "h-10 whitespace-nowrap rounded-xl text-[12.5px] font-bold transition",
+                    mode === t.id
+                      ? "bg-white/[0.11] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                      : "text-white/50 hover:text-white",
+                    FOCUS_RING
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              id="mode-panel"
+              role="tabpanel"
+              aria-labelledby={`tab-${mode}`}
+              className={cx(GLASS_CARD, "mt-3 flex min-h-[258px] flex-col p-4 pb-5")}
+            >
+              {mode === "solo" && (
+                <form onSubmit={handleStartBot} className="flex flex-1 flex-col justify-between">
+                  <div className="space-y-4">
+                    <Chips
+                      label="Bot difficulty"
+                      options={BOT_DIFFICULTY_OPTIONS}
+                      value={botDifficulty}
+                      onChange={setBotDifficulty}
+                    />
+                    <Chips
+                      label="Match duration"
+                      options={DURATION_OPTIONS}
+                      value={matchDuration}
+                      onChange={setMatchDuration}
+                      mono
+                    />
+                  </div>
+                  <TactileButton type="submit" disabled={!isConnected} className="mt-5">
+                    Play Solo vs Bot
+                  </TactileButton>
+                </form>
+              )}
+
+              {mode === "create" && (
+                <form onSubmit={handleCreate} className="flex flex-1 flex-col justify-between">
+                  <div className="space-y-4">
+                    <Chips
+                      label="Room size"
+                      options={PLAYER_COUNT_OPTIONS}
+                      value={maxPlayers}
+                      onChange={setMaxPlayers}
+                      mono
+                    />
+                    <Chips
+                      label="Match duration"
+                      options={DURATION_OPTIONS}
+                      value={matchDuration}
+                      onChange={setMatchDuration}
+                      mono
+                    />
+                  </div>
+                  <TactileButton type="submit" disabled={!isConnected} className="mt-5">
+                    Create Private Room
+                  </TactileButton>
+                </form>
+              )}
+
+              {mode === "join" && (
+                <form onSubmit={handleJoin} noValidate className="flex flex-1 flex-col justify-between">
+                  <div>
+                    <label
+                      htmlFor="room-code"
+                      className="mb-2 block text-[13px] font-medium text-white/60"
+                    >
+                      Room code from your host
+                    </label>
+                    <input
+                      id="room-code"
+                      value={roomCodeInput}
+                      onChange={(e) => {
+                        setRoomCodeInput(
+                          e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5)
+                        );
+                        setJoinError("");
+                      }}
+                      placeholder="TIGER"
+                      maxLength={5}
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      aria-invalid={Boolean(joinError)}
+                      aria-describedby="code-msg"
+                      className={cx(
+                        "h-[88px] w-full rounded-2xl border-2 bg-black/60 pl-[0.3em] text-center font-mono text-[42px] font-extrabold tracking-[0.3em] text-white placeholder:text-white/20 focus:outline-none",
+                        joinError ? "border-[#FF4D67]" : "border-white/20 focus:border-[#2EE59D]"
+                      )}
+                    />
+                    <p
+                      id="code-msg"
+                      role="alert"
+                      className="mt-2 min-h-[20px] text-center text-[13px] text-[#FF8A9B]"
+                    >
+                      {joinError}
+                    </p>
+                  </div>
+                  <TactileButton type="submit" disabled={!isConnected}>
+                    Join Room
+                  </TactileButton>
+                </form>
+              )}
+            </div>
+
+            {installPrompt && (
+              <div className="mt-3">
+                <TactileButton variant="ghost" onClick={() => void handleInstallApp()}>
+                  <span>📲</span>
+                  <span>Install App for Full-Screen Play</span>
+                </TactileButton>
+              </div>
+            )}
+          </section>
         </div>
-
-        {mode === "bot" ? (
-          <form onSubmit={handleStartBot} className="space-y-3.5">
-            {/* Bot Difficulty Selection */}
-            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-              <span className="block text-xs font-bold text-emerald-900 uppercase">
-                Bot Difficulty (WordBot 🤖)
-              </span>
-              <div className="mt-2.5 grid grid-cols-3 gap-2">
-                {BOT_DIFFICULTY_OPTIONS.map((opt) => {
-                  const selected = botDifficulty === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setBotDifficulty(opt.value)}
-                      className={`flex flex-col items-center rounded-xl border py-2 transition ${
-                        selected
-                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
-                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
-                      }`}
-                    >
-                      <span className="text-sm font-black">{opt.label}</span>
-                      <span
-                        className={`text-[10px] font-semibold ${
-                          selected ? "text-emerald-100" : "text-emerald-900/60"
-                        }`}
-                      >
-                        {opt.tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Match Time Selection */}
-            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-              <span className="block text-xs font-bold text-emerald-900 uppercase">
-                Select Match Time (30s / turn)
-              </span>
-              <div className="mt-2.5 grid grid-cols-3 gap-2">
-                {DURATION_OPTIONS.map((opt) => {
-                  const selected = matchDuration === opt.seconds;
-                  return (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      onClick={() => setMatchDuration(opt.seconds)}
-                      className={`flex flex-col items-center rounded-xl border py-2.5 transition ${
-                        selected
-                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
-                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
-                      }`}
-                    >
-                      <span className="text-sm font-black">{opt.label}</span>
-                      <span
-                        className={`text-[10px] font-semibold ${
-                          selected ? "text-emerald-100" : "text-emerald-900/60"
-                        }`}
-                      >
-                        {opt.tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={!playerName.trim() || !isConnected}
-              className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 disabled:opacity-50 hover:bg-emerald-900"
-            >
-              Play Solo vs Bot 🤖
-            </button>
-            <p className="text-center text-xs text-emerald-900/60">
-              Instant 1-player match against WordBot — watch it type live!
-            </p>
-          </form>
-        ) : mode === "create" ? (
-          <form onSubmit={handleCreate} className="space-y-3.5">
-            {/* Players Selection (2P / 3P / 4P like Ludo) */}
-            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-              <span className="block text-xs font-bold text-emerald-900 uppercase">
-                Players in Room
-              </span>
-              <div className="mt-2.5 grid grid-cols-3 gap-2">
-                {PLAYER_COUNT_OPTIONS.map((opt) => {
-                  const selected = maxPlayers === opt.count;
-                  return (
-                    <button
-                      key={opt.count}
-                      type="button"
-                      onClick={() => setMaxPlayers(opt.count)}
-                      className={`flex flex-col items-center rounded-xl border py-2 transition ${
-                        selected
-                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
-                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
-                      }`}
-                    >
-                      <span className="text-sm font-black">{opt.label}</span>
-                      <span
-                        className={`text-[10px] font-semibold ${
-                          selected ? "text-emerald-100" : "text-emerald-900/60"
-                        }`}
-                      >
-                        {opt.tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Match Time Selection */}
-            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-              <span className="block text-xs font-bold text-emerald-900 uppercase">
-                Select Match Time (30s / turn)
-              </span>
-              <div className="mt-2.5 grid grid-cols-3 gap-2">
-                {DURATION_OPTIONS.map((opt) => {
-                  const selected = matchDuration === opt.seconds;
-                  return (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      onClick={() => setMatchDuration(opt.seconds)}
-                      className={`flex flex-col items-center rounded-xl border py-2.5 transition ${
-                        selected
-                          ? "border-emerald-700 bg-emerald-800 text-white shadow-sm"
-                          : "border-emerald-900/15 bg-emerald-50/30 text-emerald-950 hover:bg-emerald-50"
-                      }`}
-                    >
-                      <span className="text-sm font-black">{opt.label}</span>
-                      <span
-                        className={`text-[10px] font-semibold ${
-                          selected ? "text-emerald-100" : "text-emerald-900/60"
-                        }`}
-                      >
-                        {opt.tag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={!playerName.trim() || !isConnected}
-              className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 disabled:opacity-50 hover:bg-emerald-900"
-            >
-              Create New Room 🎮
-            </button>
-            <p className="text-center text-xs text-emerald-900/60">
-              Creates a private room and generates a code/link to share with a friend.
-            </p>
-          </form>
-        ) : (
-          <form onSubmit={handleJoin} className="space-y-4">
-            <div className="rounded-2xl border border-emerald-900/15 bg-white p-4 shadow-sm">
-              <label htmlFor="roomCode" className="block text-xs font-bold text-emerald-900 uppercase">
-                5-Letter Room Code
-              </label>
-              <input
-                id="roomCode"
-                type="text"
-                required
-                maxLength={5}
-                placeholder="e.g. TIGER"
-                value={roomCodeInput}
-                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                autoCapitalize="characters"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck="false"
-                className="mt-2 w-full text-center tracking-widest font-mono rounded-xl border border-emerald-900/20 bg-emerald-50/30 px-3.5 py-3 text-2xl font-black text-emerald-950 placeholder:text-emerald-950/30 focus:border-emerald-700 focus:bg-white focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={!playerName.trim() || roomCodeInput.length < 5 || !isConnected}
-              className="w-full rounded-2xl bg-emerald-800 py-4 text-center text-lg font-bold text-white shadow-md transition active:scale-98 disabled:opacity-50 hover:bg-emerald-900"
-            >
-              Join Room →
-            </button>
-          </form>
-        )}
-      </div>
-
-      <footer className="mt-4 space-y-3">
-        {installPrompt && (
-          <button
-            type="button"
-            onClick={handleInstallApp}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-800/20 bg-emerald-100/80 py-2.5 text-xs font-bold text-emerald-950 shadow-xs transition active:scale-95 hover:bg-emerald-100"
-          >
-            <span>📲</span>
-            <span>Install App for Full-Screen Play</span>
-          </button>
-        )}
-
-        <div className="rounded-2xl border border-emerald-900/10 bg-white/70 p-4 text-center shadow-xs">
-          <p className="text-xs text-emerald-950/60 font-medium">Example Chain:</p>
-          <p className="mt-1 flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-900">
-            <span>Apple</span>
-            <span className="text-emerald-500 font-bold">→</span>
-            <span>Elephant</span>
-            <span className="text-emerald-500 font-bold">→</span>
-            <span>Tiger</span>
-          </p>
-        </div>
-      </footer>
-    </main>
+      </main>
+      <Toast text={toast} />
+    </ArcadeBackdrop>
   );
 }
