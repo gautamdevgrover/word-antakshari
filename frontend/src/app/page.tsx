@@ -47,6 +47,8 @@ export default function Home() {
     createBotRoom,
     updateMatchDuration,
     updateMaxPlayers,
+    addBotToRoom,
+    removeBotFromRoom,
     joinRoom,
     startGame,
     submitWord,
@@ -169,6 +171,8 @@ export default function Home() {
           onCreateBotRoom={createBotRoom}
           onUpdateDuration={updateMatchDuration}
           onUpdateMaxPlayers={updateMaxPlayers}
+          onAddBot={addBotToRoom}
+          onRemoveBot={removeBotFromRoom}
           onJoinRoom={joinRoom}
           onStartGame={startGame}
           onLeaveRoom={leaveRoom}

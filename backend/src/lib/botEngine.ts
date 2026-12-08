@@ -113,13 +113,13 @@ export async function scheduleBotTurnIfNeeded(
   const code = room.roomCode.toUpperCase();
   cancelBotTurn(code);
 
-  if (!room.isSoloBot || room.status !== "active") return;
+  if (room.status !== "active") return;
 
   const botPlayer = room.players.find(
     (p) => p.isBot && !p.forfeited && p.id === room.currentTurnPlayerId
   );
-  const activeHuman = room.players.find((p) => !p.isBot && !p.forfeited);
-  if (!botPlayer || !activeHuman || !activeHuman.connected) return;
+  const hasConnectedHuman = room.players.some((p) => !p.isBot && !p.forfeited && p.connected);
+  if (!botPlayer || !hasConnectedHuman) return;
 
   const expectedTurnStartedAt = room.turnStartedAt;
   const usedWords = await getUsedWords(code);

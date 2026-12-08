@@ -14,6 +14,8 @@ import { prisma } from "./lib/services.js";
 import {
   createRoom,
   createBotRoom,
+  addBotToRoom,
+  removeBotFromRoom,
   updateMatchDuration,
   updateMaxPlayers,
   joinRoom,
@@ -98,9 +100,10 @@ export function attachRealtime(server: HttpServer) {
 
     const broadcastRoom = (updatedRoom: RoomState) => {
       io.to(updatedRoom.roomCode).emit("room:updated", updatedRoom);
-      if (updatedRoom.isSoloBot && updatedRoom.status === "active") {
+      const roomHasBot = Boolean(updatedRoom.isSoloBot || updatedRoom.players.some((p) => p.isBot));
+      if (roomHasBot && updatedRoom.status === "active") {
         void scheduleBotTurnIfNeeded(updatedRoom, io, broadcastRoom);
-      } else if (updatedRoom.isSoloBot) {
+      } else if (roomHasBot) {
         cancelBotTurn(updatedRoom.roomCode);
       }
     };
@@ -211,6 +214,32 @@ export function attachRealtime(server: HttpServer) {
     );
 
     socket.on(
+      "room:add-bot",
+      async ({ roomCode, botDifficulty }: { roomCode: string; botDifficulty?: string }) => {
+        try {
+          const room = await addBotToRoom(roomCode, socket.id, botDifficulty);
+          io.to(room.roomCode).emit("room:updated", room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to add Bot";
+          socket.emit("game:error", { message });
+        }
+      }
+    );
+
+    socket.on(
+      "room:remove-bot",
+      async ({ roomCode, botPlayerId }: { roomCode: string; botPlayerId: string }) => {
+        try {
+          const room = await removeBotFromRoom(roomCode, socket.id, botPlayerId);
+          io.to(room.roomCode).emit("room:updated", room);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Failed to remove Bot";
+          socket.emit("game:error", { message });
+        }
+      }
+    );
+
+    socket.on(
       "room:join",
       async ({ roomCode, playerName }: { roomCode: string; playerName: string }) => {
         try {
@@ -272,7 +301,10 @@ export function attachRealtime(server: HttpServer) {
             reconnectToken: typeof reconnectToken === "string" ? reconnectToken : undefined,
           });
           socket.to(result.room.roomCode).emit("room:updated", result.room);
-          if (result.room.isSoloBot && result.room.status === "active") {
+          if (
+            result.room.status === "active" &&
+            (result.room.isSoloBot || result.room.players.some((p) => p.isBot))
+          ) {
             void scheduleBotTurnIfNeeded(result.room, io, broadcastRoom);
           }
         } catch (err) {
@@ -285,7 +317,7 @@ export function attachRealtime(server: HttpServer) {
     socket.on("game:start", async ({ roomCode }: { roomCode: string }) => {
       try {
         const room = await startMatch(roomCode, socket.id, broadcastRoom);
-        io.to(room.roomCode).emit("room:updated", room);
+        broadcastRoom(room);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to start match";
         socket.emit("game:error", { message });
@@ -556,8 +588,11 @@ export function attachRealtime(server: HttpServer) {
               draft: "",
             });
           }
-          if (room.isSoloBot) {
-            cancelBotTurn(room.roomCode);
+          if (room.isSoloBot || room.players.some((p) => p.isBot)) {
+            const hasConnectedHuman = room.players.some((p) => !p.isBot && !p.forfeited && p.connected);
+            if (!hasConnectedHuman) {
+              cancelBotTurn(room.roomCode);
+            }
           }
           io.to(room.roomCode).emit("room:updated", room);
         }

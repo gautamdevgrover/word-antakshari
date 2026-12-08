@@ -300,6 +300,86 @@ export async function updateMaxPlayers(
   return room;
 }
 
+export async function addBotToRoom(
+  roomCode: string,
+  socketId: string,
+  botDifficulty?: string
+): Promise<RoomState> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+
+  if (!room) {
+    throw new Error(`Room "${code}" not found.`);
+  }
+  if (room.status !== "waiting") {
+    throw new Error("Cannot add a Bot after the match has started.");
+  }
+
+  const requester = room.players.find((p) => p.socketId === socketId);
+  if (!requester || requester.id !== room.hostId) {
+    throw new Error("Only the host can add a Bot.");
+  }
+
+  const maxPlayers = room.maxPlayers || 2;
+  if (room.players.length >= maxPlayers) {
+    throw new Error(`Room is already full (${maxPlayers}/${maxPlayers} players). Increase room size first.`);
+  }
+
+  const difficulty = normalizeBotDifficulty(botDifficulty);
+  const existingBotCount = room.players.filter((p) => p.isBot).length;
+  const botId = randomUUID();
+  const baseName = difficulty === "hard" ? "WordBot Pro" : "WordBot";
+  const botName = existingBotCount > 0 ? `${baseName} ${existingBotCount + 1} 🤖` : `${baseName} 🤖`;
+
+  room.botDifficulty = difficulty;
+  room.players.push({
+    id: botId,
+    name: botName,
+    userId: null,
+    username: null,
+    socketId: `bot:${code}:${botId}`,
+    score: 0,
+    roundsWon: 0,
+    connected: true,
+    isBot: true,
+    forfeited: false,
+    tabStrikes: 0,
+  });
+
+  await saveRoomState(room);
+  return room;
+}
+
+export async function removeBotFromRoom(
+  roomCode: string,
+  socketId: string,
+  botPlayerId: string
+): Promise<RoomState> {
+  const code = roomCode.trim().toUpperCase();
+  const room = await getRoomState(code);
+
+  if (!room) {
+    throw new Error(`Room "${code}" not found.`);
+  }
+  if (room.status !== "waiting") {
+    throw new Error("Cannot remove a Bot after the match has started.");
+  }
+
+  const requester = room.players.find((p) => p.socketId === socketId);
+  if (!requester || requester.id !== room.hostId) {
+    throw new Error("Only the host can remove a Bot.");
+  }
+
+  const target = room.players.find((p) => p.id === botPlayerId && p.isBot);
+  if (!target) {
+    throw new Error("Bot player not found in room.");
+  }
+
+  room.players = room.players.filter((p) => p.id !== botPlayerId);
+  await saveRoomState(room);
+  return room;
+}
+
 export async function updateMatchDuration(
   roomCode: string,
   socketId: string,
@@ -564,8 +644,9 @@ async function acceptWordForPlayer(
 
   const acceptedWord = validation.word!;
   const elapsedMs = room.turnStartedAt ? now - room.turnStartedAt : Number.POSITIVE_INFINITY;
+  const roomHasBot = Boolean(room.isSoloBot || room.players.some((p) => p.isBot));
   const speedBonus =
-    !room.isSoloBot && elapsedMs >= 0 && elapsedMs <= SPEED_BONUS_WINDOW_MS
+    !roomHasBot && elapsedMs >= 0 && elapsedMs <= SPEED_BONUS_WINDOW_MS
       ? SPEED_BONUS_POINTS
       : 0;
   const score = validation.score! + speedBonus;
@@ -684,13 +765,14 @@ export async function submitBotWord(
 } | null> {
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
-  if (!room || room.status !== "active" || !room.isSoloBot) return null;
+  if (!room || room.status !== "active") return null;
 
   const now = Date.now();
   if (room.matchEndsAt && now > room.matchEndsAt + 500) return null;
 
+  const roomHasBot = Boolean(room.isSoloBot || room.players.some((p) => p.isBot));
   const botPlayer = room.players.find((p) => p.id === botPlayerId && p.isBot && !p.forfeited);
-  if (!botPlayer || room.currentTurnPlayerId !== botPlayer.id) return null;
+  if (!roomHasBot || !botPlayer || room.currentTurnPlayerId !== botPlayer.id) return null;
 
   return acceptWordForPlayer(room, botPlayer, rawWord, now, onRoomUpdated);
 }
@@ -855,7 +937,9 @@ export async function offerDraw(roomCode: string, socketId: string): Promise<Roo
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
   if (!room) throw new Error(`Room "${code}" not found.`);
-  if (room.isSoloBot) throw new Error("Draws are not available in Solo vs Bot mode.");
+  if (room.isSoloBot || room.players.some((p) => p.isBot)) {
+    throw new Error("Draws are not available when playing with a Bot.");
+  }
   if (room.status !== "active") throw new Error("Match is not currently active.");
 
   const player = room.players.find((p) => p.socketId === socketId);
@@ -958,8 +1042,9 @@ export async function quitMatch(
   }
 
   const remaining = getActivePlayers(room);
-  if (remaining.length <= 1) {
-    const winner = remaining[0];
+  const remainingHumans = remaining.filter((p) => !p.isBot);
+  if (remaining.length <= 1 || remainingHumans.length === 0) {
+    const winner = [...remaining].sort((a, b) => b.score - a.score)[0];
     if (!winner) {
       clearAllRoomTimers(code);
       return room;
@@ -1005,6 +1090,8 @@ export async function reportTabViolation(
   const code = roomCode.trim().toUpperCase();
   const room = await getRoomState(code);
   if (!room || room.status !== "active" || room.isSoloBot) return null;
+  const activeHumansCount = room.players.filter((p) => !p.isBot && !p.forfeited).length;
+  if (activeHumansCount <= 1) return null;
 
   const player = room.players.find((p) => p.socketId === socketId);
   if (!player || player.forfeited) return null;
@@ -1028,8 +1115,9 @@ export async function reportTabViolation(
     }
 
     const remaining = getActivePlayers(room);
-    if (remaining.length <= 1) {
-      const winner = remaining[0];
+    const remainingHumans = remaining.filter((p) => !p.isBot);
+    if (remaining.length <= 1 || remainingHumans.length === 0) {
+      const winner = [...remaining].sort((a, b) => b.score - a.score)[0];
       if (!winner) {
         clearAllRoomTimers(code);
         await saveRoomState(room);

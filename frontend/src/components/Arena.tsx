@@ -257,9 +257,11 @@ export function Arena({
     };
   }, []);
 
-  // 2-Strike App/Tab-Switch Anti-Cheat Monitor (PvP active match only, 2s grace window)
+  // 2-Strike App/Tab-Switch Anti-Cheat Monitor (PvP multi-human active match only, 2s grace window)
+  const activeHumansCount = roomState.players.filter((p) => !p.isBot && !p.forfeited).length;
+  const roomHasBot = Boolean(roomState.isSoloBot || roomState.players.some((p) => p.isBot));
   useEffect(() => {
-    if (roomState.status !== "active" || currentPlayer.forfeited || roomState.isSoloBot) {
+    if (roomState.status !== "active" || currentPlayer.forfeited || roomState.isSoloBot || activeHumansCount <= 1) {
       if (awayGraceTimerRef.current) {
         clearTimeout(awayGraceTimerRef.current);
         awayGraceTimerRef.current = null;
@@ -338,7 +340,7 @@ export function Arena({
         awayGraceTimerRef.current = null;
       }
     };
-  }, [roomState.status, roomState.isSoloBot, currentPlayer.forfeited, onReportTabViolation]);
+  }, [roomState.status, roomState.isSoloBot, activeHumansCount, currentPlayer.forfeited, onReportTabViolation]);
 
   // Show unmistakable warning modal when player receives Strike 1/2
   useEffect(() => {
@@ -700,7 +702,7 @@ export function Arena({
     : "";
 
   const speedBonusWindowActive =
-    !roomState.isSoloBot &&
+    !roomHasBot &&
     roomState.status === "active" &&
     isMyTurn &&
     turnTimeLeft >= Math.max(1, maxTurnTime - 5);
@@ -863,7 +865,7 @@ export function Arena({
                 onPointerDown={(e) => e.preventDefault()}
                 className="absolute right-0 top-full mt-1.5 z-50 w-44 rounded-2xl border border-white/15 bg-neutral-900 p-1.5 shadow-2xl animate-pop-in"
               >
-                {!roomState.isSoloBot && (
+                {!roomHasBot && (
                   <button
                     type="button"
                     disabled={hasDrawOffer}

@@ -75,8 +75,9 @@ export async function persistMatchResult(room: RoomState): Promise<string | null
         },
       });
 
-      // Update career statistics for authenticated human players in PvP matches
-      if (!room.isSoloBot) {
+      // Update career statistics for authenticated human players in PvP-only matches (no Bots)
+      const roomHasBot = Boolean(room.isSoloBot || room.players.some((p) => p.isBot));
+      if (!roomHasBot) {
         for (const p of room.players) {
           if (!p.userId || p.isBot) continue;
           const user = await tx.user.findUnique({ where: { id: p.userId } });

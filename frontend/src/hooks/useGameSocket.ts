@@ -413,6 +413,30 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     [roomState]
   );
 
+  const addBotToRoom = useCallback(
+    (botDifficulty: BotDifficulty = "medium") => {
+      if (!socketRef.current || !roomState) return;
+      setErrorMessage(null);
+      socketRef.current.emit("room:add-bot", {
+        roomCode: roomState.roomCode,
+        botDifficulty,
+      });
+    },
+    [roomState]
+  );
+
+  const removeBotFromRoom = useCallback(
+    (botPlayerId: string) => {
+      if (!socketRef.current || !roomState) return;
+      setErrorMessage(null);
+      socketRef.current.emit("room:remove-bot", {
+        roomCode: roomState.roomCode,
+        botPlayerId,
+      });
+    },
+    [roomState]
+  );
+
   const joinRoom = useCallback((roomCode: string, playerName: string) => {
     if (!socketRef.current) return;
     clearSession();
@@ -559,6 +583,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     createBotRoom,
     updateMatchDuration,
     updateMaxPlayers,
+    addBotToRoom,
+    removeBotFromRoom,
     joinRoom,
     startGame,
     submitWord,
