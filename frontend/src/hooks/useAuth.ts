@@ -95,6 +95,10 @@ export function useAuth(onAuthSessionChanged?: () => void) {
     }
   }, [onAuthSessionChanged]);
 
+  const updateProfileState = useCallback((updatedUser: PublicUserProfile) => {
+    setUser(updatedUser);
+  }, []);
+
   return {
     user,
     authLoading,
@@ -102,5 +106,6 @@ export function useAuth(onAuthSessionChanged?: () => void) {
     signup,
     logout,
     refreshUser,
+    updateProfileState,
   };
 }

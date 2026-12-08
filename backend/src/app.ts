@@ -11,6 +11,7 @@ dns.setDefaultResultOrder("ipv4first");
 export const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use("/users/me/profile", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "16kb" }));
 
 app.use("/auth", authRouter);

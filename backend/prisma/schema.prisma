@@ -19,6 +19,8 @@ model User {
   displayName    String
   passwordHash   String
   avatarColor    String    @default("emerald")
+  avatarEmoji    String?
+  avatarImage    String?
   wins           Int       @default(0)
   losses         Int       @default(0)
   draws          Int       @default(0)

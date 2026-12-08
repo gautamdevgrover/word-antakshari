@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { UserAvatar } from "./UserAvatar";
 import type {
   FriendRequestItem,
   FriendSummary,
@@ -18,6 +19,7 @@ interface FriendsModalProps {
   onOpenAuth: () => void;
   onInviteFriend: (targetUserId: string) => void;
   onJoinRoomCode?: (roomCode: string) => void;
+  onViewProfile?: (username: string) => void;
 }
 
 export function FriendsModal({
@@ -28,6 +30,7 @@ export function FriendsModal({
   onOpenAuth,
   onInviteFriend,
   onJoinRoomCode,
+  onViewProfile,
 }: FriendsModalProps) {
   const [tab, setTab] = useState<FriendsTab>(user ? initialTab : "leaderboard");
   const [friends, setFriends] = useState<FriendSummary[]>([]);
@@ -255,31 +258,44 @@ export function FriendsModal({
               friends.map((f) => (
                 <div
                   key={f.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/40 p-3"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/40 p-2.5"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          f.roomCode
-                            ? "bg-amber-400"
-                            : f.online
-                            ? "bg-emerald-400"
-                            : "bg-neutral-600"
-                        }`}
-                      />
-                      <p className="truncate text-xs font-bold text-white">{f.displayName}</p>
-                      <span className="text-[11px] text-emerald-400">@{f.username}</span>
+                  <button
+                    type="button"
+                    onClick={() => onViewProfile?.(f.username)}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl p-0.5 transition hover:bg-white/5"
+                  >
+                    <UserAvatar
+                      name={f.displayName}
+                      avatarColor={f.avatarColor}
+                      avatarEmoji={f.avatarEmoji}
+                      avatarImage={f.avatarImage}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            f.roomCode
+                              ? "bg-amber-400"
+                              : f.online
+                              ? "bg-[#2EE59D]"
+                              : "bg-neutral-600"
+                          }`}
+                        />
+                        <p className="truncate text-xs font-bold text-white">{f.displayName}</p>
+                        <span className="truncate text-[11px] text-[#7BFFC8]">@{f.username}</span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-neutral-400">
+                        {f.roomCode
+                          ? `In Room #${f.roomCode}`
+                          : f.online
+                          ? "Online now"
+                          : "Offline"}{" "}
+                        • {f.wins}W / {f.matchesPlayed}M • View profile ›
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-[10px] text-neutral-400">
-                      {f.roomCode
-                        ? `In Room #${f.roomCode}`
-                        : f.online
-                        ? "Online now"
-                        : "Offline"}{" "}
-                      • {f.wins}W / {f.matchesPlayed}M
-                    </p>
-                  </div>
+                  </button>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {activeWaitingRoomCode && f.online && (
@@ -334,12 +350,25 @@ export function FriendsModal({
                         key={req.friendshipId}
                         className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/40 p-2.5"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-white">
-                            {req.user.displayName}
-                          </p>
-                          <p className="text-[10px] text-emerald-400">@{req.user.username}</p>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onViewProfile?.(req.user.username)}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-xl p-0.5 hover:bg-white/5"
+                        >
+                          <UserAvatar
+                            name={req.user.displayName}
+                            avatarColor={req.user.avatarColor}
+                            avatarEmoji={req.user.avatarEmoji}
+                            avatarImage={req.user.avatarImage}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-white">
+                              {req.user.displayName}
+                            </p>
+                            <p className="text-[10px] text-[#7BFFC8]">@{req.user.username}</p>
+                          </div>
+                        </button>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
@@ -410,12 +439,25 @@ export function FriendsModal({
                     key={u.id}
                     className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/40 p-2.5"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-white">{u.displayName}</p>
-                      <p className="text-[10px] text-emerald-400">
-                        @{u.username} • {u.wins}W / {u.matchesPlayed}M
-                      </p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onViewProfile?.(u.username)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl p-0.5 hover:bg-white/5"
+                    >
+                      <UserAvatar
+                        name={u.displayName}
+                        avatarColor={u.avatarColor}
+                        avatarEmoji={u.avatarEmoji}
+                        avatarImage={u.avatarImage}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-white">{u.displayName}</p>
+                        <p className="text-[10px] text-[#7BFFC8]">
+                          @{u.username} • {u.wins}W / {u.matchesPlayed}M
+                        </p>
+                      </div>
+                    </button>
                     {u.relation === "friends" ? (
                       <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
                         Friends ✓
@@ -480,23 +522,32 @@ export function FriendsModal({
                 </p>
               ) : (
                 leaderboard.map((entry, idx) => (
-                  <div
+                  <button
+                    type="button"
                     key={entry.id}
-                    className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 ${
+                    onClick={() => onViewProfile?.(entry.username)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-2xl border p-2.5 text-left transition hover:bg-white/[0.06] ${
                       entry.id === user?.id
                         ? "border-sky-400/50 bg-sky-500/15"
                         : "border-white/10 bg-black/40"
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 text-center text-sm font-black">
+                      <span className="w-6 text-center text-sm font-black shrink-0">
                         {idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`}
                       </span>
+                      <UserAvatar
+                        name={entry.displayName}
+                        avatarColor={entry.avatarColor}
+                        avatarEmoji={entry.avatarEmoji}
+                        avatarImage={entry.avatarImage}
+                        size="sm"
+                      />
                       <div className="min-w-0">
                         <p className="truncate text-xs font-bold text-white">
                           {entry.displayName}
                         </p>
-                        <p className="text-[10px] text-emerald-400">@{entry.username}</p>
+                        <p className="text-[10px] text-[#7BFFC8]">@{entry.username}</p>
                       </div>
                     </div>
                     <div className="shrink-0 text-right">
@@ -507,7 +558,7 @@ export function FriendsModal({
                         {entry.totalScore} pts • 🔥{entry.bestStreak}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 ))
               )}
             </div>

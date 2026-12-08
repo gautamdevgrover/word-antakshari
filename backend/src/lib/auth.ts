@@ -5,7 +5,11 @@ import type { PublicUserProfile } from "./types.js";
 
 export const SESSION_COOKIE_NAME = "wa_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
-const AVATAR_COLORS = ["emerald", "sky", "violet", "amber", "rose"] as const;
+export const AVATAR_COLORS = ["emerald", "sky", "violet", "amber", "rose"] as const;
+export const ALLOWED_AVATAR_EMOJIS = [
+  "🦊", "🐼", "🦁", "🐯", "🐸", "🐙", "🦉", "🦄",
+  "🐉", "🤖", "⚡", "🔥", "👑", "🎯", "🧠", "💎",
+] as const;
 
 export function pickAvatarColor(seed: string): string {
   let hash = 0;
@@ -75,6 +79,8 @@ export function sanitizeUser(user: {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarImage?: string | null;
   wins: number;
   losses: number;
   draws: number;
@@ -91,6 +97,8 @@ export function sanitizeUser(user: {
     username: user.username,
     displayName: user.displayName,
     avatarColor: user.avatarColor,
+    avatarEmoji: user.avatarEmoji ?? null,
+    avatarImage: user.avatarImage ?? null,
     wins: user.wins,
     losses: user.losses,
     draws: user.draws,

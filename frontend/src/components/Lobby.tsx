@@ -11,6 +11,7 @@ import {
   WordTile,
   cx,
 } from "./WordBrand";
+import { UserAvatar } from "./UserAvatar";
 import type {
   BotDifficulty,
   MatchDurationSeconds,
@@ -532,9 +533,13 @@ export function Lobby({
               FOCUS_RING
             )}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2EE59D] to-cyan-400 font-bold text-[#04140D]">
-              {authUser ? authUser.displayName.slice(0, 1).toUpperCase() : "?"}
-            </span>
+            <UserAvatar
+              name={authUser ? authUser.displayName : "?"}
+              avatarColor={authUser?.avatarColor}
+              avatarEmoji={authUser?.avatarEmoji}
+              avatarImage={authUser?.avatarImage}
+              size="sm"
+            />
             <span className="truncate text-sm font-bold text-white">
               {authUser ? `@${authUser.username}` : "Sign in"}
             </span>

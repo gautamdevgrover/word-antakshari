@@ -24,6 +24,8 @@ export interface PublicUserProfile {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarImage?: string | null;
   wins: number;
   losses: number;
   draws: number;
@@ -42,6 +44,8 @@ export interface FriendSummary {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarImage?: string | null;
   wins: number;
   matchesPlayed: number;
   bestStreak: number;
@@ -57,6 +61,8 @@ export interface FriendRequestItem {
     username: string;
     displayName: string;
     avatarColor: string;
+    avatarEmoji?: string | null;
+    avatarImage?: string | null;
     wins: number;
     matchesPlayed: number;
   };
@@ -67,6 +73,8 @@ export interface SearchUserResult {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarImage?: string | null;
   wins: number;
   matchesPlayed: number;
   relation: "none" | "friends" | "outgoing" | "incoming";

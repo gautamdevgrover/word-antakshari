@@ -24,6 +24,8 @@ export interface PublicUserProfile {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarEmoji: string | null;
+  avatarImage: string | null;
   wins: number;
   losses: number;
   draws: number;

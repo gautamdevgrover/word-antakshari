@@ -13,6 +13,7 @@ import { FriendsModal } from "../components/FriendsModal";
 export default function Home() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [viewingUsername, setViewingUsername] = useState<string | null>(null);
   const [friendsModalTab, setFriendsModalTab] = useState<
     "friends" | "requests" | "search" | "leaderboard" | null
   >(null);
@@ -27,7 +28,7 @@ export default function Home() {
     if (code) setInviteRoomCode(code.trim().toUpperCase());
   }, []);
 
-  const { user, authLoading, login, signup, logout, refreshUser } = useAuth(() => {
+  const { user, authLoading, login, signup, logout, refreshUser, updateProfileState } = useAuth(() => {
     reconnectRef.current();
   });
   refreshUserRef.current = refreshUser;
@@ -223,14 +224,6 @@ export default function Home() {
         />
       )}
 
-      {profileModalOpen && user && (
-        <ProfileModal
-          user={user}
-          onClose={() => setProfileModalOpen(false)}
-          onLogout={logout}
-        />
-      )}
-
       {friendsModalTab && (
         <FriendsModal
           user={user}
@@ -242,6 +235,26 @@ export default function Home() {
           onOpenAuth={() => setAuthModalOpen(true)}
           onInviteFriend={sendInvite}
           onJoinRoomCode={handleJoinRoomCode}
+          onViewProfile={(username) => setViewingUsername(username)}
+        />
+      )}
+
+      {(profileModalOpen || viewingUsername) && user && (
+        <ProfileModal
+          viewer={user}
+          targetUsername={viewingUsername}
+          activeWaitingRoomCode={
+            roomState && roomState.status === "waiting" ? roomState.roomCode : null
+          }
+          onClose={() => {
+            setProfileModalOpen(false);
+            setViewingUsername(null);
+          }}
+          onLogout={logout}
+          onProfileUpdated={updateProfileState}
+          onInviteFriend={sendInvite}
+          onJoinRoomCode={handleJoinRoomCode}
+          onFriendshipChanged={() => void loadPendingRequestsCount()}
         />
       )}
     </>
