@@ -537,11 +537,6 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     leaveRoom();
   }, [leaveRoom]);
 
-  const reportTabViolation = useCallback(() => {
-    if (!socketRef.current || !roomState) return;
-    socketRef.current.emit("player:tab-violation", { roomCode: roomState.roomCode });
-  }, [roomState]);
-
   const sendInvite = useCallback(
     (targetUserId: string) => {
       if (!socketRef.current || !roomState) return;
@@ -594,7 +589,6 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     offerDraw,
     respondDraw,
     quitMatch,
-    reportTabViolation,
     sendInvite,
     dismissInvite,
     reconnectSocket,

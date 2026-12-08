@@ -59,7 +59,6 @@ export default function Home() {
     offerDraw,
     respondDraw,
     quitMatch,
-    reportTabViolation,
     sendInvite,
     dismissInvite,
     reconnectSocket,
@@ -201,7 +200,6 @@ export default function Home() {
             onOfferDraw={offerDraw}
             onRespondDraw={respondDraw}
             onQuitMatch={quitMatch}
-            onReportTabViolation={reportTabViolation}
             onClearRejectedReason={clearRejectedReason}
           />
 

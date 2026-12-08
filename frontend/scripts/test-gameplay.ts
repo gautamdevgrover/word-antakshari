@@ -319,27 +319,10 @@ async function runGameplayTest() {
   assert.equal(afterCQuit.status, "active");
   assert.equal(afterCQuit.players.find((p: any) => p.id === pC.id)?.forfeited, true);
 
-  // Strike 1 on A (whose turn it is) -> turn skips cleanly to B
-  const strike1Promise = new Promise<any>((r) => sB.once("room:updated", r));
-  sA.emit("player:tab-violation", { roomCode: room3.roomCode });
-  const afterStrike1 = await strike1Promise;
-  assert.equal(afterStrike1.status, "active");
-  assert.equal(afterStrike1.players.find((p: any) => p.id === pA.id)?.tabStrikes, 1);
-  assert.equal(afterStrike1.currentTurnPlayerId, pB.id);
-
-  // Wait past 2.5s dedupe, then Strike 2 on A -> cheat_forfeit win to B
-  await new Promise((r) => setTimeout(r, 2600));
-  const strike2Promise = new Promise<any>((r) => sB.once("room:updated", r));
-  sA.emit("player:tab-violation", { roomCode: room3.roomCode });
-  const afterStrike2 = await strike2Promise;
-  assert.equal(afterStrike2.status, "game_over");
-  assert.equal(afterStrike2.endReason, "cheat_forfeit");
-  assert.equal(afterStrike2.winnerId, pB.id);
-
   sA.disconnect();
   sB.disconnect();
   sC.disconnect();
-  console.log("PASS: 3-player rotation, continue-on-quit, and 2-strike tab cheat forfeit verified.");
+  console.log("PASS: 3-player rotation and continue-on-quit verified.");
 
   console.log("=== ALL MULTIPLAYER GAMEPLAY INTEGRATION TESTS PASSED! ===");
 }

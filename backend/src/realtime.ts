@@ -26,7 +26,6 @@ import {
   offerDraw,
   respondDraw,
   quitMatch,
-  reportTabViolation,
   handleDisconnect,
   type RoomAuthUser,
 } from "./lib/gameEngine.js";
@@ -510,26 +509,6 @@ export function attachRealtime(server: HttpServer) {
         }
       }
     );
-
-    socket.on("player:tab-violation", async ({ roomCode }: { roomCode: string }) => {
-      try {
-        if (typeof roomCode !== "string") return;
-        const result = await reportTabViolation(roomCode, socket.id, broadcastRoom);
-        if (result && result.counted) {
-          const violator = result.room.players.find((p) => p.socketId === socket.id);
-          if (violator) {
-            socket.to(result.room.roomCode).emit("player:typing", {
-              playerId: violator.id,
-              isTyping: false,
-              draft: "",
-            });
-          }
-          io.to(result.room.roomCode).emit("room:updated", result.room);
-        }
-      } catch (err) {
-        console.error("Error handling tab violation:", err);
-      }
-    });
 
     socket.on(
       "chat:send",
