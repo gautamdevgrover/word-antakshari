@@ -9,6 +9,9 @@ export interface Player {
   name: string;
   userId?: string | null;
   username?: string | null;
+  avatarColor?: string;
+  avatarEmoji?: string | null;
+  avatarUrl?: string | null;
   socketId: string;
   score: number;
   roundsWon: number;

@@ -12,6 +12,7 @@ import {
   playTurnTimeout,
   playChatPop,
 } from "../lib/sound";
+import { UserAvatar } from "./UserAvatar";
 import type { ChatMessage, Player, RoomState } from "../types/game";
 
 const QUICK_CHAT_OPTIONS = [
@@ -944,9 +945,19 @@ export function Arena({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 min-w-0">
-                  <span className="truncate text-[11px] font-bold text-white leading-tight">
-                    {pIsMe ? (isMultiPlayer ? "You" : `${p.name} (You)`) : p.name}
-                  </span>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <UserAvatar
+                      name={p.name}
+                      avatarColor={p.avatarColor}
+                      avatarEmoji={p.isBot ? "🤖" : p.avatarEmoji}
+                      avatarImage={p.avatarUrl}
+                      size="xs"
+                      className="!h-4 !w-4 !text-[9px]"
+                    />
+                    <span className="truncate text-[11px] font-bold text-white leading-tight">
+                      {pIsMe ? (isMultiPlayer ? "You" : `${p.name} (You)`) : p.name}
+                    </span>
+                  </div>
                   <span className={`shrink-0 font-mono text-xs font-black leading-tight ${scoreColorClass}`}>
                     {p.score}
                   </span>
@@ -1129,30 +1140,35 @@ export function Arena({
                     </button>
                   </div>
 
-                  <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 border-sky-500 bg-sky-100 shadow-xs">
-                    <svg className="h-4 w-4 text-sky-700" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-                    </svg>
-                  </div>
+                  <UserAvatar
+                    name={currentPlayer.name}
+                    avatarColor={currentPlayer.avatarColor || "sky"}
+                    avatarEmoji={currentPlayer.avatarEmoji}
+                    avatarImage={currentPlayer.avatarUrl}
+                    size="xs"
+                    className="border-2 border-sky-500 shadow-xs"
+                  />
                 </div>
               );
             }
 
             const themeIdx = opponentThemeIndexMap.get(entry.playerId) ?? 0;
             const theme = OPPONENT_THEMES[themeIdx]!;
+            const entryPlayer = roomState.players.find((p) => p.id === entry.playerId);
 
             return (
               <div
                 key={`word-${index}-${entry.timestamp}`}
                 className="flex items-end justify-start gap-2"
               >
-                <div
-                  className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 shadow-xs ${theme.avatarBorder}`}
-                >
-                  <span className="text-[10px] font-black uppercase">
-                    {(entry.playerName || "O").slice(0, 1)}
-                  </span>
-                </div>
+                <UserAvatar
+                  name={entry.playerName || "O"}
+                  avatarColor={entryPlayer?.avatarColor}
+                  avatarEmoji={entryPlayer?.isBot ? "🤖" : entryPlayer?.avatarEmoji}
+                  avatarImage={entryPlayer?.avatarUrl}
+                  size="xs"
+                  className={`border-2 shadow-xs ${theme.avatarBorder}`}
+                />
 
                 <div className="flex flex-col items-start max-w-[78%]">
                   {isMultiPlayer && (
@@ -1201,13 +1217,14 @@ export function Arena({
             const theme = OPPONENT_THEMES[themeIdx]!;
             return (
               <div className="flex items-end gap-2 pt-0.5 animate-pop-in">
-                <div
-                  className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 shadow-xs ${theme.avatarBorder}`}
-                >
-                  <span className="text-[10px] font-black uppercase">
-                    {typingPlayer.name.slice(0, 1)}
-                  </span>
-                </div>
+                <UserAvatar
+                  name={typingPlayer.name}
+                  avatarColor={typingPlayer.avatarColor}
+                  avatarEmoji={typingPlayer.isBot ? "🤖" : typingPlayer.avatarEmoji}
+                  avatarImage={typingPlayer.avatarUrl}
+                  size="xs"
+                  className={`border-2 shadow-xs ${theme.avatarBorder}`}
+                />
                 <div className="flex max-w-[78%] flex-col items-start">
                   {isMultiPlayer && (
                     <span className={`ml-1 mb-0.5 text-[10px] font-bold leading-none ${theme.nameTag}`}>

@@ -385,16 +385,13 @@ export function Lobby({
                       key={p.id}
                       className="flex h-14 items-center gap-3 rounded-2xl border border-white/10 bg-black/30 px-3"
                     >
-                      <span
-                        className={cx(
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-bold",
-                          p.isBot
-                            ? "bg-cyan-300/[0.14] text-lg"
-                            : "bg-[#EDE7D6] text-[#151A18]"
-                        )}
-                      >
-                        {p.isBot ? "🤖" : p.name.slice(0, 1).toUpperCase()}
-                      </span>
+                      <UserAvatar
+                        name={p.name}
+                        avatarColor={p.avatarColor}
+                        avatarEmoji={p.isBot ? "🤖" : p.avatarEmoji}
+                        avatarImage={p.avatarUrl}
+                        size="sm"
+                      />
                       <span className="min-w-0 flex-1 truncate text-[15px] font-bold text-white">
                         {p.name}
                         {isMe && <span className="font-medium text-white/45"> (you)</span>}

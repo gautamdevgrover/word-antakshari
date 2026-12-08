@@ -189,6 +189,43 @@ usersRouter.get("/leaderboard", async (req, res) => {
   }
 });
 
+usersRouter.get("/:username/avatar", async (req, res) => {
+  try {
+    const username = normalizeUsername(req.params.username);
+    if (!username) {
+      res.status(400).end();
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { username },
+      select: { avatarImage: true },
+    });
+    if (!user?.avatarImage) {
+      res.status(404).end();
+      return;
+    }
+
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+      user.avatarImage
+    );
+    if (!match || !match[1] || !match[2]) {
+      res.status(404).end();
+      return;
+    }
+
+    const mime = match[1] === "image/jpg" ? "image/jpeg" : match[1];
+    const buf = Buffer.from(match[2], "base64");
+    res
+      .set("Content-Type", mime)
+      .set("Cache-Control", "public, max-age=86400")
+      .send(buf);
+  } catch (err) {
+    console.error("Failed to serve user avatar:", err);
+    res.status(500).end();
+  }
+});
+
 usersRouter.get("/:username", async (req, res) => {
   try {
     const username = normalizeUsername(req.params.username);

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { playVictory, playDefeat, playTie } from "../lib/sound";
 import { ConfettiBurst } from "./ConfettiBurst";
+import { UserAvatar } from "./UserAvatar";
 import type { Player, RoomState } from "../types/game";
 
 interface GameOverModalProps {
@@ -150,7 +151,14 @@ export function GameOverModal({
                   } ${p.forfeited ? "opacity-55" : ""}`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-6 text-center text-sm font-black">{rankBadge}</span>
+                    <span className="w-6 text-center text-sm font-black shrink-0">{rankBadge}</span>
+                    <UserAvatar
+                      name={p.name}
+                      avatarColor={p.avatarColor}
+                      avatarEmoji={p.isBot ? "🤖" : p.avatarEmoji}
+                      avatarImage={p.avatarUrl}
+                      size="xs"
+                    />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-bold text-white">
                         {p.name}
@@ -184,7 +192,15 @@ export function GameOverModal({
                   : "border-white/10 bg-black/40"
               }`}
             >
-              <div className="flex items-center justify-center">
+              <div className="flex items-center justify-center gap-1.5 min-w-0">
+                <UserAvatar
+                  name={currentPlayer.name}
+                  avatarColor={currentPlayer.avatarColor || "sky"}
+                  avatarEmoji={currentPlayer.avatarEmoji}
+                  avatarImage={currentPlayer.avatarUrl}
+                  size="xs"
+                  className="!h-6 !w-6 !text-[10px]"
+                />
                 <span className="truncate text-xs font-bold text-sky-400">
                   {currentPlayer.name} (You)
                 </span>
@@ -215,7 +231,17 @@ export function GameOverModal({
                   : "border-white/10 bg-black/40"
               }`}
             >
-              <div className="flex items-center justify-center">
+              <div className="flex items-center justify-center gap-1.5 min-w-0">
+                {opponent && (
+                  <UserAvatar
+                    name={opponent.name}
+                    avatarColor={opponent.avatarColor}
+                    avatarEmoji={opponent.isBot ? "🤖" : opponent.avatarEmoji}
+                    avatarImage={opponent.avatarUrl}
+                    size="xs"
+                    className="!h-6 !w-6 !text-[10px]"
+                  />
+                )}
                 <span className="truncate text-xs font-bold text-emerald-400">
                   {opponent?.name || "Opponent"}
                 </span>

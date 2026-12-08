@@ -74,6 +74,12 @@ export function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
+export function buildAvatarUrl(username: string, avatarImage?: string | null): string | null {
+  if (!avatarImage) return null;
+  const ver = crypto.createHash("sha1").update(avatarImage).digest("hex").slice(0, 8);
+  return `/api/users/${encodeURIComponent(username)}/avatar?v=${ver}`;
+}
+
 export function sanitizeUser(user: {
   id: string;
   username: string;

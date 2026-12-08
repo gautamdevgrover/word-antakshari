@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { Server, Socket } from "socket.io";
 import { config } from "./config.js";
-import { resolveUserFromCookieHeader } from "./lib/auth.js";
+import { buildAvatarUrl, resolveUserFromCookieHeader } from "./lib/auth.js";
 import { getRoomState } from "./lib/gameState.js";
 import {
   getUserActiveSockets,
@@ -92,11 +92,40 @@ export function attachRealtime(server: HttpServer) {
           id: sessionUser.id,
           username: sessionUser.username,
           displayName: sessionUser.displayName,
+          avatarColor: sessionUser.avatarColor,
+          avatarEmoji: sessionUser.avatarEmoji ?? null,
+          avatarUrl: buildAvatarUrl(sessionUser.username, sessionUser.avatarImage),
         }
       : null;
     if (sessionUser) {
       registerUserSocket(sessionUser.id, socket.id);
     }
+
+    const resolveFreshRoomAuthUser = async (): Promise<RoomAuthUser | null> => {
+      if (!authUser) return null;
+      const fresh = await prisma.user
+        .findUnique({
+          where: { id: authUser.id },
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            avatarColor: true,
+            avatarEmoji: true,
+            avatarImage: true,
+          },
+        })
+        .catch(() => null);
+      if (!fresh) return authUser;
+      return {
+        id: fresh.id,
+        username: fresh.username,
+        displayName: fresh.displayName,
+        avatarColor: fresh.avatarColor,
+        avatarEmoji: fresh.avatarEmoji ?? null,
+        avatarUrl: buildAvatarUrl(fresh.username, fresh.avatarImage),
+      };
+    };
 
     const broadcastRoom = (updatedRoom: RoomState) => {
       io.to(updatedRoom.roomCode).emit("room:updated", updatedRoom);
@@ -126,12 +155,13 @@ export function attachRealtime(server: HttpServer) {
             });
             return;
           }
+          const freshAuthUser = await resolveFreshRoomAuthUser();
           const { room, player, reconnectToken } = await createRoom(
             playerName,
             socket.id,
             matchDurationSeconds,
             maxPlayers,
-            authUser
+            freshAuthUser
           );
           socket.join(room.roomCode);
           setSocketRoom(socket.id, room.roomCode);
@@ -162,12 +192,13 @@ export function attachRealtime(server: HttpServer) {
             });
             return;
           }
+          const freshAuthUser = await resolveFreshRoomAuthUser();
           const { room, player, reconnectToken } = await createBotRoom(
             playerName,
             socket.id,
             matchDurationSeconds,
             botDifficulty,
-            authUser,
+            freshAuthUser,
             broadcastRoom
           );
           socket.join(room.roomCode);
@@ -249,11 +280,12 @@ export function attachRealtime(server: HttpServer) {
             });
             return;
           }
+          const freshAuthUser = await resolveFreshRoomAuthUser();
           const { room, player, reconnectToken } = await joinRoom(
             roomCode,
             playerName,
             socket.id,
-            authUser
+            freshAuthUser
           );
           socket.join(room.roomCode);
           setSocketRoom(socket.id, room.roomCode);
@@ -282,12 +314,13 @@ export function attachRealtime(server: HttpServer) {
             socket.emit("room:rejoin-failed");
             return;
           }
+          const freshAuthUser = await resolveFreshRoomAuthUser();
           const result = await rejoinRoom(
             roomCode,
             playerId,
             typeof reconnectToken === "string" ? reconnectToken : "",
             socket.id,
-            authUser
+            freshAuthUser
           );
           if (!result) {
             socket.emit("room:rejoin-failed");

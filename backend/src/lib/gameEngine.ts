@@ -114,6 +114,9 @@ export interface RoomAuthUser {
   id: string;
   username: string;
   displayName: string;
+  avatarColor?: string;
+  avatarEmoji?: string | null;
+  avatarUrl?: string | null;
 }
 
 export async function createRoom(
@@ -135,6 +138,9 @@ export async function createRoom(
     name: cleanName,
     userId: authUser?.id || null,
     username: authUser?.username || null,
+    avatarColor: authUser?.avatarColor || "emerald",
+    avatarEmoji: authUser?.avatarEmoji ?? null,
+    avatarUrl: authUser?.avatarUrl ?? null,
     socketId,
     score: 0,
     roundsWon: 0,
@@ -198,6 +204,9 @@ export async function createBotRoom(
     name: cleanName,
     userId: authUser?.id || null,
     username: authUser?.username || null,
+    avatarColor: authUser?.avatarColor || "emerald",
+    avatarEmoji: authUser?.avatarEmoji ?? null,
+    avatarUrl: authUser?.avatarUrl ?? null,
     socketId,
     score: 0,
     roundsWon: 0,
@@ -219,6 +228,9 @@ export async function createBotRoom(
     name: botName,
     userId: null,
     username: null,
+    avatarColor: "emerald",
+    avatarEmoji: "🤖",
+    avatarUrl: null,
     socketId: `bot:${roomCode}`,
     score: 0,
     roundsWon: 0,
@@ -337,6 +349,9 @@ export async function addBotToRoom(
     name: botName,
     userId: null,
     username: null,
+    avatarColor: "emerald",
+    avatarEmoji: "🤖",
+    avatarUrl: null,
     socketId: `bot:${code}:${botId}`,
     score: 0,
     roundsWon: 0,
@@ -433,6 +448,11 @@ export async function joinRoom(
       const reconnectToken = randomUUID();
       existingPlayer.socketId = socketId;
       existingPlayer.connected = true;
+      if (authUser) {
+        existingPlayer.avatarColor = authUser.avatarColor || existingPlayer.avatarColor;
+        existingPlayer.avatarEmoji = authUser.avatarEmoji ?? null;
+        existingPlayer.avatarUrl = authUser.avatarUrl ?? null;
+      }
       await saveRoomState(room);
       await Promise.all([
         associateSocket(socketId, code, existingPlayer.id),
@@ -459,6 +479,9 @@ export async function joinRoom(
     name: cleanName,
     userId: authUser?.id || null,
     username: authUser?.username || null,
+    avatarColor: authUser?.avatarColor || "sky",
+    avatarEmoji: authUser?.avatarEmoji ?? null,
+    avatarUrl: authUser?.avatarUrl ?? null,
     socketId,
     score: 0,
     roundsWon: 0,
@@ -500,6 +523,11 @@ export async function rejoinRoom(
 
   player.socketId = socketId;
   player.connected = true;
+  if (authUser) {
+    player.avatarColor = authUser.avatarColor || player.avatarColor;
+    player.avatarEmoji = authUser.avatarEmoji ?? null;
+    player.avatarUrl = authUser.avatarUrl ?? null;
+  }
   await saveRoomState(room);
   await associateSocket(socketId, code, player.id);
 
