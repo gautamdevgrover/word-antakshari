@@ -177,15 +177,16 @@ async function runGameplayTest() {
   assert.equal(chatMsg.playerId, player1.id);
   console.log(`PASS: Quick chat "${chatMsg.text}" delivered to opponent.`);
 
-  // Step 11: P2 emits real-time typing status
+  // Step 11: P2 emits real-time live typing draft status
   const typingPromise = new Promise<any>((resolve) => {
     socket1.once("player:typing", resolve);
   });
-  socket2.emit("typing:status", { roomCode: createdRoom.roomCode, isTyping: true });
+  socket2.emit("typing:status", { roomCode: createdRoom.roomCode, isTyping: true, draft: "tre" });
   const typingEvt = await typingPromise;
   assert.equal(typingEvt.playerId, player2.id);
   assert.equal(typingEvt.isTyping, true);
-  console.log("PASS: Real-time typing indicator delivered to opponent.");
+  assert.equal(typingEvt.draft, "tre");
+  console.log("PASS: Real-time live typing draft delivered to opponent.");
 
   // Step 12: P1 disconnects and reconnects securely via room:rejoin + reconnectToken
   socket1.disconnect();

@@ -101,9 +101,9 @@ interface ArenaProps {
     id: number;
   } | null;
   latestChatMessage: ChatMessage | null;
-  typingPlayerIds: Record<string, boolean>;
+  typingDrafts: Record<string, string>;
   onSubmitWord: (word: string) => void;
-  onTypingChange: (isTyping: boolean) => void;
+  onTypingChange: (isTyping: boolean, draft?: string) => void;
   onSendQuickChat: (text: string) => void;
   onOfferDraw: () => void;
   onRespondDraw: (accept: boolean) => void;
@@ -127,7 +127,7 @@ export function Arena({
   rejectedId,
   lastAcceptedWord,
   latestChatMessage,
-  typingPlayerIds,
+  typingDrafts,
   onSubmitWord,
   onTypingChange,
   onSendQuickChat,
@@ -175,7 +175,6 @@ export function Arena({
   const awayGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const awayStartedAtRef = useRef<number | null>(null);
   const violationReportedForLeaveRef = useRef<boolean>(false);
-  const lastTypingEmitAtRef = useRef<number>(0);
   const isCurrentlyTypingRef = useRef<boolean>(false);
   const lastEventTsRef = useRef<number | null>(null);
   const lastTickTurnSecRef = useRef<number | null>(null);
@@ -226,7 +225,7 @@ export function Arena({
     }
     if (isCurrentlyTypingRef.current) {
       isCurrentlyTypingRef.current = false;
-      onTypingChange(false);
+      onTypingChange(false, "");
     }
   }, [onTypingChange]);
 
@@ -487,7 +486,7 @@ export function Arena({
     }
   }, [roomState.lastEvent, stopTypingSignal]);
 
-  const anyOpponentTyping = Object.keys(typingPlayerIds).some((id) => typingPlayerIds[id]);
+  const anyOpponentTyping = Object.keys(typingDrafts).some((id) => id in typingDrafts);
 
   // Scroll word chain smoothly when words arrive or opponent starts typing
   useEffect(() => {
@@ -599,18 +598,14 @@ export function Arena({
     if (rejectedReason) onClearRejectedReason();
 
     if (sanitized.length > 0) {
-      const now = Date.now();
-      if (!isCurrentlyTypingRef.current || now - lastTypingEmitAtRef.current > 1500) {
-        isCurrentlyTypingRef.current = true;
-        lastTypingEmitAtRef.current = now;
-        onTypingChange(true);
-      }
+      isCurrentlyTypingRef.current = true;
+      onTypingChange(true, sanitized);
       if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
       typingIdleTimerRef.current = setTimeout(() => {
         isCurrentlyTypingRef.current = false;
-        onTypingChange(false);
+        onTypingChange(false, "");
         typingIdleTimerRef.current = null;
-      }, 2000);
+      }, 3500);
     } else {
       stopTypingSignal();
     }
@@ -695,9 +690,10 @@ export function Arena({
       : `Waiting for ${activeTurnPlayer?.name || opponent?.name || "Opponent"}...`;
 
   const typingPlayer =
-    activeTurnPlayer && activeTurnPlayer.id !== currentPlayer.id && typingPlayerIds[activeTurnPlayer.id]
+    activeTurnPlayer && activeTurnPlayer.id !== currentPlayer.id && activeTurnPlayer.id in typingDrafts
       ? activeTurnPlayer
-      : roomState.players.find((p) => p.id !== currentPlayer.id && typingPlayerIds[p.id]);
+      : roomState.players.find((p) => p.id !== currentPlayer.id && p.id in typingDrafts);
+  const typingDraft = typingPlayer ? typingDrafts[typingPlayer.id] ?? "" : "";
 
   const activeOfferer = roomState.drawOfferBy
     ? roomState.players.find((p) => p.id === roomState.drawOfferBy)
@@ -877,7 +873,8 @@ export function Arena({
           {orderedHeaderPlayers.map((p, idx) => {
             const pIsMe = p.id === currentPlayer.id;
             const pHasTurn = roomState.status === "active" && roomState.currentTurnPlayerId === p.id;
-            const pIsTyping = !pIsMe && roomState.status === "active" && Boolean(typingPlayerIds[p.id]);
+            const pIsTyping = !pIsMe && roomState.status === "active" && p.id in typingDrafts;
+            const pDraft = pIsTyping ? typingDrafts[p.id] ?? "" : "";
             const themeIdx = opponentThemeIndexMap.get(p.id) ?? 0;
             const theme = OPPONENT_THEMES[themeIdx]!;
             const reaction = reactionsByPlayer[p.id];
@@ -928,8 +925,8 @@ export function Arena({
                       Offline
                     </span>
                   ) : pIsTyping ? (
-                    <span className={`text-[9px] font-bold ${scoreColorClass} animate-pulse`}>
-                      typing...
+                    <span className={`truncate text-[9px] font-bold ${scoreColorClass} animate-pulse`}>
+                      {pDraft ? `typing "${pDraft}"` : "typing..."}
                     </span>
                   ) : pHasTurn ? (
                     <span
@@ -1176,18 +1173,36 @@ export function Arena({
                     {typingPlayer.name.slice(0, 1)}
                   </span>
                 </div>
-                <div className="flex flex-col items-start">
+                <div className="flex max-w-[78%] flex-col items-start">
                   {isMultiPlayer && (
                     <span className={`ml-1 mb-0.5 text-[10px] font-bold leading-none ${theme.nameTag}`}>
                       {typingPlayer.name}
                     </span>
                   )}
-                  <div className={`relative rounded-2xl px-3.5 py-2 text-white shadow-sm ${theme.typingBg}`}>
-                    <span className="flex items-center gap-1">
-                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce"></span>
-                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.2s]"></span>
-                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.4s]"></span>
-                    </span>
+                  <div
+                    className={`relative max-w-full rounded-2xl px-3.5 py-2 text-white shadow-sm ${theme.typingBg} ${
+                      typingDraft ? "border border-dashed border-white/60 bg-opacity-90" : ""
+                    }`}
+                  >
+                    {typingDraft ? (
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-base font-bold tracking-wide lowercase break-all leading-tight">
+                          {typingDraft}
+                          <span className="ml-0.5 inline-block h-3.5 w-0.5 align-middle bg-white/95 animate-pulse" />
+                        </span>
+                        <span className="flex shrink-0 items-center gap-0.5 opacity-80">
+                          <span className="h-1 w-1 rounded-full bg-white animate-bounce" />
+                          <span className="h-1 w-1 rounded-full bg-white animate-bounce [animation-delay:0.2s]" />
+                          <span className="h-1 w-1 rounded-full bg-white animate-bounce [animation-delay:0.4s]" />
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce"></span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.2s]"></span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.4s]"></span>
+                      </span>
+                    )}
                     <span
                       className={`absolute -left-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-r-[7px] ${theme.typingArrow}`}
                     />

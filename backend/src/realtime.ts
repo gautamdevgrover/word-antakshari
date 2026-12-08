@@ -260,6 +260,7 @@ export function attachRealtime(server: HttpServer) {
           socket.to(result.room.roomCode).emit("player:typing", {
             playerId: result.submittingPlayer.id,
             isTyping: false,
+            draft: "",
           });
           io.to(result.room.roomCode).emit("word:accepted", {
             word: result.acceptedWord,
@@ -318,6 +319,7 @@ export function attachRealtime(server: HttpServer) {
             socket.to(room.roomCode).emit("player:typing", {
               playerId: quitter.id,
               isTyping: false,
+              draft: "",
             });
           }
           io.to(room.roomCode).emit("room:updated", room);
@@ -407,6 +409,7 @@ export function attachRealtime(server: HttpServer) {
             socket.to(result.room.roomCode).emit("player:typing", {
               playerId: violator.id,
               isTyping: false,
+              draft: "",
             });
           }
           io.to(result.room.roomCode).emit("room:updated", result.room);
@@ -449,18 +452,35 @@ export function attachRealtime(server: HttpServer) {
 
     socket.on(
       "typing:status",
-      async ({ roomCode, isTyping }: { roomCode: string; isTyping: boolean }) => {
+      async ({
+        roomCode,
+        isTyping,
+        draft,
+      }: {
+        roomCode: string;
+        isTyping: boolean;
+        draft?: string;
+      }) => {
         try {
           if (typeof roomCode !== "string") return;
           const room = await getRoomState(roomCode.trim().toUpperCase());
           if (!room || room.status !== "active") return;
 
           const sender = room.players.find((p) => p.socketId === socket.id);
-          if (!sender) return;
+          if (!sender || sender.forfeited) return;
+
+          const activeTyping = Boolean(isTyping);
+          const cleanDraft =
+            activeTyping &&
+            sender.id === room.currentTurnPlayerId &&
+            typeof draft === "string"
+              ? draft.replace(/[^a-zA-Z]/g, "").toLowerCase().slice(0, 32)
+              : "";
 
           socket.to(room.roomCode).emit("player:typing", {
             playerId: sender.id,
-            isTyping: Boolean(isTyping),
+            isTyping: activeTyping,
+            draft: cleanDraft,
           });
         } catch (err) {
           console.error("Error handling typing status:", err);
@@ -480,6 +500,7 @@ export function attachRealtime(server: HttpServer) {
             socket.to(room.roomCode).emit("player:typing", {
               playerId: disconnectedPlayer.id,
               isTyping: false,
+              draft: "",
             });
           }
           io.to(room.roomCode).emit("room:updated", room);

@@ -42,7 +42,7 @@ export default function Home() {
     lastAcceptedWord,
     latestChatMessage,
     incomingInvite,
-    typingPlayerIds,
+    typingDrafts,
     createRoom,
     updateMatchDuration,
     updateMaxPlayers,
@@ -187,7 +187,7 @@ export default function Home() {
             rejectedId={rejectedId}
             lastAcceptedWord={lastAcceptedWord}
             latestChatMessage={latestChatMessage}
-            typingPlayerIds={typingPlayerIds}
+            typingDrafts={typingDrafts}
             onSubmitWord={submitWord}
             onTypingChange={emitTyping}
             onSendQuickChat={sendQuickChat}

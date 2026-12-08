@@ -72,7 +72,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<RoomInvitePayload | null>(null);
-  const [typingPlayerIds, setTypingPlayerIds] = useState<Record<string, boolean>>({});
+  const [typingDrafts, setTypingDrafts] = useState<Record<string, string>>({});
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
@@ -91,8 +91,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
         clearTimeout(existing);
         typingTimersRef.current.delete(playerId);
       }
-      setTypingPlayerIds((prev) => {
-        if (!prev[playerId]) return prev;
+      setTypingDrafts((prev) => {
+        if (!(playerId in prev)) return prev;
         const next = { ...prev };
         delete next[playerId];
         return next;
@@ -102,7 +102,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
 
     typingTimersRef.current.forEach((timer) => clearTimeout(timer));
     typingTimersRef.current.clear();
-    setTypingPlayerIds({});
+    setTypingDrafts({});
   }, []);
 
   useEffect(() => {
@@ -245,32 +245,42 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
 
     socket.on(
       "player:typing",
-      ({ playerId, isTyping }: { playerId: string; isTyping: boolean }) => {
+      ({
+        playerId,
+        isTyping,
+        draft,
+      }: {
+        playerId: string;
+        isTyping: boolean;
+        draft?: string;
+      }) => {
         if (playerId === currentPlayerIdRef.current) return;
         const existing = typingTimersRef.current.get(playerId);
         if (existing) {
           clearTimeout(existing);
           typingTimersRef.current.delete(playerId);
         }
-        setTypingPlayerIds((prev) => {
+        setTypingDrafts((prev) => {
           if (!isTyping) {
-            if (!prev[playerId]) return prev;
+            if (!(playerId in prev)) return prev;
             const next = { ...prev };
             delete next[playerId];
             return next;
           }
-          return { ...prev, [playerId]: true };
+          const cleanDraft = typeof draft === "string" ? draft : "";
+          if (prev[playerId] === cleanDraft) return prev;
+          return { ...prev, [playerId]: cleanDraft };
         });
         if (isTyping) {
           const timer = setTimeout(() => {
             typingTimersRef.current.delete(playerId);
-            setTypingPlayerIds((prev) => {
-              if (!prev[playerId]) return prev;
+            setTypingDrafts((prev) => {
+              if (!(playerId in prev)) return prev;
               const next = { ...prev };
               delete next[playerId];
               return next;
             });
-          }, 3500);
+          }, 4500);
           typingTimersRef.current.set(playerId, timer);
         }
       }
@@ -393,11 +403,12 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   );
 
   const emitTyping = useCallback(
-    (isTyping: boolean) => {
+    (isTyping: boolean, draft?: string) => {
       if (!socketRef.current || !roomState) return;
       socketRef.current.emit("typing:status", {
         roomCode: roomState.roomCode,
         isTyping,
+        draft: isTyping ? draft || "" : "",
       });
     },
     [roomState]
@@ -503,7 +514,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     lastAcceptedWord,
     latestChatMessage,
     incomingInvite,
-    typingPlayerIds,
+    typingDrafts,
     createRoom,
     updateMatchDuration,
     updateMaxPlayers,
