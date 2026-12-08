@@ -300,7 +300,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
               delete next[playerId];
               return next;
             });
-          }, 4500);
+          }, 5000);
           typingTimersRef.current.set(playerId, timer);
         }
       }

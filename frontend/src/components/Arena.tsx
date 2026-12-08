@@ -213,9 +213,13 @@ export function Arena({
   const scrollChatToBottom = useCallback((smooth: boolean) => {
     const el = chatContainerRef.current;
     if (!el) return;
+    if (!smooth) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
     el.scrollTo({
       top: el.scrollHeight,
-      behavior: smooth ? "smooth" : "auto",
+      behavior: "smooth",
     });
   }, []);
 
@@ -1239,6 +1243,36 @@ export function Arena({
           })()
         )}
       </main>
+
+      {/* 2.5 PINNED LIVE OPPONENT TYPING STRIP (Always visible above input bar even with open keyboard) */}
+      {typingPlayer && roomState.status === "active" && !isMyTurn && (
+        (() => {
+          const themeIdx = opponentThemeIndexMap.get(typingPlayer.id) ?? 0;
+          const theme = OPPONENT_THEMES[themeIdx]!;
+          return (
+            <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-neutral-900 px-3 py-1 text-xs text-white shrink-0 z-30">
+              <span className="truncate font-semibold text-neutral-300">
+                <span className={`font-bold ${theme.textAccent}`}>{typingPlayer.name}</span>{" "}
+                is typing
+              </span>
+              <div className="flex items-center gap-1.5 min-w-0 max-w-[60%]">
+                {typingDraft ? (
+                  <span className="font-mono text-sm font-black tracking-wide text-emerald-300 lowercase truncate">
+                    {typingDraft}
+                    <span className="ml-0.5 inline-block h-3.5 w-0.5 align-middle bg-emerald-300 animate-pulse" />
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 py-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-bounce" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-bounce [animation-delay:0.2s]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-bounce [animation-delay:0.4s]" />
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })()
+      )}
 
       {/* 3. SLIM BOTTOM INPUT BAR + FLOATING TOGGLEABLE QUICK CHAT */}
       <footer

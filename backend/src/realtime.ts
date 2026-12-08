@@ -466,9 +466,9 @@ export function attachRealtime(server: HttpServer) {
           const room = await getRoomState(roomCode.trim().toUpperCase());
           if (!room || room.status !== "active") return;
 
-          const sender = room.players.find(
-            (p) => p.socketId === socket.id || (authUser && p.userId === authUser.id)
-          );
+          const sender =
+            room.players.find((p) => p.socketId === socket.id) ||
+            (authUser ? room.players.find((p) => p.userId === authUser.id) : undefined);
           if (!sender || sender.forfeited) return;
 
           if (!socket.rooms.has(room.roomCode)) {
@@ -483,7 +483,7 @@ export function attachRealtime(server: HttpServer) {
               ? draft.replace(/[^a-zA-Z]/g, "").toLowerCase().slice(0, 32)
               : "";
 
-          socket.to(room.roomCode).emit("player:typing", {
+          io.to(room.roomCode).emit("player:typing", {
             playerId: sender.id,
             isTyping: activeTyping,
             draft: cleanDraft,
