@@ -564,7 +564,10 @@ async function acceptWordForPlayer(
 
   const acceptedWord = validation.word!;
   const elapsedMs = room.turnStartedAt ? now - room.turnStartedAt : Number.POSITIVE_INFINITY;
-  const speedBonus = elapsedMs >= 0 && elapsedMs <= SPEED_BONUS_WINDOW_MS ? SPEED_BONUS_POINTS : 0;
+  const speedBonus =
+    !room.isSoloBot && elapsedMs >= 0 && elapsedMs <= SPEED_BONUS_WINDOW_MS
+      ? SPEED_BONUS_POINTS
+      : 0;
   const score = validation.score! + speedBonus;
   const nextLetter = validation.nextLetter!;
 

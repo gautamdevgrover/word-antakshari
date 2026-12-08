@@ -700,6 +700,7 @@ export function Arena({
     : "";
 
   const speedBonusWindowActive =
+    !roomState.isSoloBot &&
     roomState.status === "active" &&
     isMyTurn &&
     turnTimeLeft >= Math.max(1, maxTurnTime - 5);
