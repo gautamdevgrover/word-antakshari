@@ -1303,10 +1303,11 @@ export function Arena({
 
             <input
               ref={inputRef}
-              type="text"
-              inputMode="url"
-              name={`game_word_${roomState.roomCode}`}
+              type="password"
+              inputMode="text"
+              name={`otp_word_${roomState.roomCode}`}
               value={wordInput}
+              readOnly={!isMyTurn || roomState.status !== "active"}
               onFocus={() => {
                 unlockAudio();
                 setIsFocused(true);
@@ -1357,7 +1358,8 @@ export function Arena({
                 }
               }}
               enterKeyHint="send"
-              autoComplete="off"
+              autoComplete="one-time-code"
+              aria-autocomplete="none"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
