@@ -5,9 +5,9 @@ import { submitBotWord } from "./gameEngine.js";
 import type { BotDifficulty, RoomState } from "./types.js";
 
 const FRIENDLY_START_LETTERS = "abcdefghlmnprst";
-// Exclude "k" because English has ~4x more -k words than -x/-z/-q/-j/-v combined,
-// which otherwise causes repetitive -k spam.
-const HARD_TRICKY_ENDINGS = new Set(["x", "z", "q", "j", "v", "w"]);
+// Tricky ending letters are sampled equally per-letter bucket in sampleBalancedTrickyWord,
+// so "k" (which has ~4x more words than x/z/q/j/v combined) still appears occasionally (~10-18% of tricky picks) without dominating.
+const HARD_TRICKY_ENDINGS = new Set(["x", "z", "q", "j", "v", "w", "k"]);
 
 const botTimersByRoom = new Map<string, Set<NodeJS.Timeout>>();
 
