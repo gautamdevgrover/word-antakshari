@@ -66,12 +66,14 @@ const BOT_DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string }[] = [
   { value: "easy", label: "Easy" },
   { value: "medium", label: "Medium" },
   { value: "hard", label: "Hard" },
+  { value: "insane", label: "Insane" },
 ];
 
 const QUICK_BOT_BUTTONS: { value: BotDifficulty; short: string; label: string }[] = [
   { value: "easy", short: "Easy", label: "Easy" },
   { value: "medium", short: "Med", label: "Medium" },
   { value: "hard", short: "Hard", label: "Hard" },
+  { value: "insane", short: "Titan", label: "Insane" },
 ];
 
 function Chips<T extends string | number>({
@@ -94,7 +96,7 @@ function Chips<T extends string | number>({
   return (
     <fieldset disabled={disabled}>
       <legend className="mb-2 text-[13px] font-medium text-white/60">{label}</legend>
-      <div className="grid grid-cols-3 gap-2">
+      <div className={cx("grid gap-2", options.length >= 4 ? "grid-cols-4" : "grid-cols-3")}>
         {options.map((opt) => {
           const optDisabled = Boolean(disabled || isOptionDisabled?.(opt.value));
           const active = value === opt.value;
@@ -429,8 +431,8 @@ export function Lobby({
                   >
                     {isHost ? (
                       <>
-                        <span className="text-[13px] font-medium text-white/55">+ Add bot</span>
-                        <span className="flex gap-1.5">
+                        <span className="shrink-0 text-[13px] font-medium text-white/55">+ Add bot</span>
+                        <span className="flex flex-wrap justify-end gap-1">
                           {QUICK_BOT_BUTTONS.map((b) => (
                             <button
                               key={b.value}
@@ -438,7 +440,8 @@ export function Lobby({
                               aria-label={`Add ${b.label} bot`}
                               onClick={() => onAddBot(b.value)}
                               className={cx(
-                                "h-9 min-w-[48px] rounded-lg border border-white/10 bg-white/[0.05] px-2 text-xs font-bold text-white/85 transition hover:border-cyan-300/60 hover:text-cyan-200",
+                                "h-8 min-w-[40px] rounded-lg border border-white/10 bg-white/[0.05] px-2 text-[11px] font-bold text-white/85 transition hover:border-cyan-300/60 hover:text-cyan-200",
+                                b.value === "insane" && "border-rose-400/35 text-rose-200 hover:border-rose-300/70 hover:text-rose-100",
                                 FOCUS_RING
                               )}
                             >
@@ -684,6 +687,8 @@ export function Lobby({
                         <>🤖 <strong className="text-[#7BFFC8]">WordBot Chill</strong> • Short 3–5 letter words, relaxed pace</>
                       ) : botDifficulty === "hard" ? (
                         <>⚡ <strong className="text-amber-300">WordBot Pro</strong> • Fast 6–9 letter combos, tricky endings</>
+                      ) : botDifficulty === "insane" ? (
+                        <>🔥 <strong className="text-rose-300">WordBot Titan</strong> • 8–14 letter bombs, lightning speed &amp; trap endings</>
                       ) : (
                         <>🤖 <strong className="text-[#7BFFC8]">WordBot Smart</strong> • Balanced 4–7 letter challenge</>
                       )}

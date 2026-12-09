@@ -62,6 +62,21 @@ export function pickBotWord(
     return sampleFromPool(pool.length > 0 ? pool : candidates);
   }
 
+  if (difficulty === "insane") {
+    // Insane: long high-scoring words (8-14 letters => +2 length bonus + high base score)
+    // and strongly favor tricky endings (~70% chance when available)
+    const longPool = candidates.filter((w) => w.length >= 8 && w.length <= 14);
+    const strongPool = longPool.length > 0 ? longPool : candidates.filter((w) => w.length >= 6);
+    const trickyLongPool = strongPool.filter((w) => HARD_TRICKY_ENDINGS.has(w[w.length - 1] || ""));
+    if (trickyLongPool.length > 0 && Math.random() < 0.7) {
+      return sampleFromPool(trickyLongPool);
+    }
+    if (strongPool.length > 0) {
+      return sampleFromPool(strongPool);
+    }
+    return sampleFromPool(candidates);
+  }
+
   if (difficulty === "hard") {
     const bonusPool = candidates.filter((w) => w.length >= 6 && w.length <= 9);
     const trickyPool = bonusPool.filter((w) => HARD_TRICKY_ENDINGS.has(w[w.length - 1] || ""));
@@ -89,6 +104,13 @@ function getTimingProfile(difficulty: BotDifficulty): {
       thinkingMs: randomInt(1900, 3400),
       charMs: randomInt(190, 290),
       preSubmitMs: randomInt(250, 450),
+    };
+  }
+  if (difficulty === "insane") {
+    return {
+      thinkingMs: randomInt(220, 450),
+      charMs: randomInt(40, 68),
+      preSubmitMs: randomInt(60, 120),
     };
   }
   if (difficulty === "hard") {

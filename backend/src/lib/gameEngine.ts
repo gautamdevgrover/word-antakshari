@@ -52,7 +52,7 @@ export function normalizeMaxPlayers(maxPlayers?: number): MaxPlayersOption {
 }
 
 export function normalizeBotDifficulty(difficulty?: string): BotDifficulty {
-  if (difficulty === "easy" || difficulty === "medium" || difficulty === "hard") {
+  if (difficulty === "easy" || difficulty === "medium" || difficulty === "hard" || difficulty === "insane") {
     return difficulty;
   }
   return "medium";
@@ -214,8 +214,8 @@ export async function createBotRoom(
   };
 
   const botName =
-    difficulty === "easy"
-      ? "WordBot 🤖"
+    difficulty === "insane"
+      ? "WordBot Titan 🤖"
       : difficulty === "hard"
       ? "WordBot Pro 🤖"
       : "WordBot 🤖";
@@ -337,7 +337,12 @@ export async function addBotToRoom(
   const difficulty = normalizeBotDifficulty(botDifficulty);
   const existingBotCount = room.players.filter((p) => p.isBot).length;
   const botId = randomUUID();
-  const baseName = difficulty === "hard" ? "WordBot Pro" : "WordBot";
+  const baseName =
+    difficulty === "insane"
+      ? "WordBot Titan"
+      : difficulty === "hard"
+      ? "WordBot Pro"
+      : "WordBot";
   const botName = existingBotCount > 0 ? `${baseName} ${existingBotCount + 1} 🤖` : `${baseName} 🤖`;
 
   room.botDifficulty = difficulty;

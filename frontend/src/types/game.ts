@@ -2,7 +2,7 @@ export type RoomStatus = 'waiting' | 'starting' | 'active' | 'round_over' | 'gam
 
 export type MatchDurationSeconds = 180 | 300 | 600;
 export type MaxPlayersOption = 2 | 3 | 4;
-export type BotDifficulty = "easy" | "medium" | "hard";
+export type BotDifficulty = "easy" | "medium" | "hard" | "insane";
 
 export interface Player {
   id: string;
