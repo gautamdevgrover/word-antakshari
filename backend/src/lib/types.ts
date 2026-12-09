@@ -94,6 +94,16 @@ export interface RoomState {
   endReason?: MatchEndReason | null;
   winnerId?: string | null;
   spectatorCount?: number;
+  spectators?: SpectatorSummary[];
+}
+
+export interface SpectatorSummary {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface LiveMatchSummary {

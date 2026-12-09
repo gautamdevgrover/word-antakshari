@@ -7,12 +7,16 @@ import { getLiveMatchSummaries, getRoomState } from "./lib/gameState.js";
 import {
   addSpectator,
   getRoomSpectatorCount,
+  getRoomSpectators,
+  getSpectatorForSocket,
   getUserActiveSockets,
   registerUserSocket,
   removeSpectator,
   setSocketRoom,
   unregisterUserSocket,
 } from "./lib/presence.js";
+
+const ALLOWED_SPECTATOR_CHEERS = new Set(["🔥", "👏", "🤯", "❤️", "🎉", "⚡"]);
 import { prisma } from "./lib/services.js";
 import {
   createRoom,
@@ -84,10 +88,14 @@ export function attachRealtime(server: HttpServer) {
 
   const lastBroadcastStatusByRoom = new Map<string, RoomState["status"]>();
 
-  const withSpectatorCount = (room: RoomState): RoomState => ({
-    ...room,
-    spectatorCount: getRoomSpectatorCount(room.roomCode),
-  });
+  const withSpectatorCount = (room: RoomState): RoomState => {
+    const spectators = getRoomSpectators(room.roomCode);
+    return {
+      ...room,
+      spectatorCount: spectators.length,
+      spectators,
+    };
+  };
 
   const emitLiveRoomsList = async (targetSocket?: Socket) => {
     try {
@@ -105,6 +113,7 @@ export function attachRealtime(server: HttpServer) {
   io.on("connection", async (socket: Socket) => {
     let lastChatAt = 0;
     let lastWordSubmitAt = 0;
+    let lastCheerAt = 0;
 
     const sessionUser = await resolveUserFromCookieHeader(socket.handshake.headers.cookie).catch(
       () => null
@@ -133,9 +142,11 @@ export function attachRealtime(server: HttpServer) {
       if (!stillPlayer) {
         socket.leave(prevCode);
       }
+      const spectators = getRoomSpectators(prevCode);
       io.to(prevCode).emit("room:spectators", {
         roomCode: prevCode,
-        spectatorCount: getRoomSpectatorCount(prevCode),
+        spectatorCount: spectators.length,
+        spectators,
       });
       void emitLiveRoomsList();
     };
@@ -444,15 +455,24 @@ export function attachRealtime(server: HttpServer) {
           return;
         }
 
+        const freshUser = (await resolveFreshRoomAuthUser()) || authUser;
         await leaveSpectating();
         socket.join(room.roomCode);
-        addSpectator(room.roomCode, socket.id);
+        addSpectator(room.roomCode, socket.id, {
+          userId: freshUser.id,
+          username: freshUser.username,
+          displayName: freshUser.displayName,
+          avatarColor: freshUser.avatarColor || "emerald",
+          avatarEmoji: freshUser.avatarEmoji ?? null,
+          avatarUrl: freshUser.avatarUrl ?? null,
+        });
 
         const decorated = withSpectatorCount(room);
         socket.emit("room:spectating", { room: decorated });
         io.to(room.roomCode).emit("room:spectators", {
           roomCode: room.roomCode,
           spectatorCount: decorated.spectatorCount || 0,
+          spectators: decorated.spectators || [],
         });
         void emitLiveRoomsList();
       } catch (err: unknown) {
@@ -468,6 +488,38 @@ export function attachRealtime(server: HttpServer) {
         console.error("Error leaving spectate:", err);
       }
     });
+
+    socket.on(
+      "spectator:cheer",
+      async ({ roomCode, emoji }: { roomCode: string; emoji: string }) => {
+        try {
+          if (typeof roomCode !== "string" || typeof emoji !== "string") return;
+          if (!ALLOWED_SPECTATOR_CHEERS.has(emoji)) return;
+
+          const now = Date.now();
+          if (now - lastCheerAt < 500) return;
+
+          const code = roomCode.trim().toUpperCase();
+          const spectator = getSpectatorForSocket(socket.id, code);
+          if (!spectator) return;
+
+          const room = await getRoomState(code);
+          if (!room || room.status !== "active") return;
+
+          lastCheerAt = now;
+          io.to(code).emit("spectator:cheered", {
+            id: randomUUID(),
+            emoji,
+            spectatorName: spectator.displayName,
+            spectatorUsername: spectator.username,
+            avatarColor: spectator.avatarColor,
+            timestamp: now,
+          });
+        } catch (err) {
+          console.error("Error handling spectator cheer:", err);
+        }
+      }
+    );
 
     socket.on("game:start", async ({ roomCode }: { roomCode: string }) => {
       try {

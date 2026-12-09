@@ -1,6 +1,8 @@
+import type { SpectatorSummary } from "./types.js";
+
 const socketsByUser = new Map<string, Set<string>>();
 const roomBySocket = new Map<string, string | null>();
-const spectatorsByRoom = new Map<string, Set<string>>();
+const spectatorsByRoom = new Map<string, Map<string, SpectatorSummary>>();
 const spectatingRoomBySocket = new Map<string, string>();
 
 export function registerUserSocket(userId: string, socketId: string): void {
@@ -49,26 +51,30 @@ export function getUserPresence(userId: string): { online: boolean; roomCode: st
   return { online: true, roomCode: null };
 }
 
-export function addSpectator(roomCode: string, socketId: string): string[] {
+export function addSpectator(
+  roomCode: string,
+  socketId: string,
+  info: SpectatorSummary
+): string[] {
   const code = roomCode.trim().toUpperCase();
   const changedRooms: string[] = [];
 
   const prev = spectatingRoomBySocket.get(socketId);
   if (prev && prev !== code) {
-    const prevSet = spectatorsByRoom.get(prev);
-    prevSet?.delete(socketId);
-    if (prevSet && prevSet.size === 0) {
+    const prevMap = spectatorsByRoom.get(prev);
+    prevMap?.delete(socketId);
+    if (prevMap && prevMap.size === 0) {
       spectatorsByRoom.delete(prev);
     }
     changedRooms.push(prev);
   }
 
-  let set = spectatorsByRoom.get(code);
-  if (!set) {
-    set = new Set<string>();
-    spectatorsByRoom.set(code, set);
+  let map = spectatorsByRoom.get(code);
+  if (!map) {
+    map = new Map<string, SpectatorSummary>();
+    spectatorsByRoom.set(code, map);
   }
-  set.add(socketId);
+  map.set(socketId, info);
   spectatingRoomBySocket.set(socketId, code);
   changedRooms.push(code);
 
@@ -80,26 +86,44 @@ export function removeSpectator(socketId: string): string | null {
   if (!prev) return null;
 
   spectatingRoomBySocket.delete(socketId);
-  const set = spectatorsByRoom.get(prev);
-  if (set) {
-    set.delete(socketId);
-    if (set.size === 0) {
+  const map = spectatorsByRoom.get(prev);
+  if (map) {
+    map.delete(socketId);
+    if (map.size === 0) {
       spectatorsByRoom.delete(prev);
     }
   }
   return prev;
 }
 
+export function getRoomSpectators(roomCode: string): SpectatorSummary[] {
+  const map = spectatorsByRoom.get(roomCode.trim().toUpperCase());
+  if (!map || map.size === 0) return [];
+  const uniqueByUser = new Map<string, SpectatorSummary>();
+  for (const spec of map.values()) {
+    uniqueByUser.set(spec.userId, spec);
+  }
+  return Array.from(uniqueByUser.values());
+}
+
 export function getRoomSpectatorCount(roomCode: string): number {
-  const set = spectatorsByRoom.get(roomCode.trim().toUpperCase());
-  return set ? set.size : 0;
+  return getRoomSpectators(roomCode).length;
+}
+
+export function getSpectatorForSocket(
+  socketId: string,
+  roomCode: string
+): SpectatorSummary | null {
+  const code = roomCode.trim().toUpperCase();
+  if (spectatingRoomBySocket.get(socketId) !== code) return null;
+  return spectatorsByRoom.get(code)?.get(socketId) ?? null;
 }
 
 export function clearRoomSpectators(roomCode: string): void {
   const code = roomCode.trim().toUpperCase();
-  const set = spectatorsByRoom.get(code);
-  if (!set) return;
-  for (const sid of set) {
+  const map = spectatorsByRoom.get(code);
+  if (!map) return;
+  for (const sid of map.keys()) {
     spectatingRoomBySocket.delete(sid);
   }
   spectatorsByRoom.delete(code);

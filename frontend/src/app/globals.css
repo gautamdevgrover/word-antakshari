@@ -108,6 +108,29 @@ body { margin: 0; background: #070B0A; color: #ffffff; font-family: var(--font-s
   animation: auroraPulse 7s ease-in-out infinite;
 }
 
+@keyframes cheerFloatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.08);
+  }
+  75% {
+    opacity: 0.95;
+    transform: translateY(-135px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-195px) scale(0.92);
+  }
+}
+
+.animate-cheer-float {
+  animation: cheerFloatUp 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-tile-float,
   .animate-ambient-drift,

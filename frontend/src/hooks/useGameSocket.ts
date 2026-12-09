@@ -11,6 +11,8 @@ import type {
   Player,
   RoomInvitePayload,
   RoomState,
+  SpectatorCheerEvent,
+  SpectatorSummary,
 } from "../types/game";
 
 const SESSION_KEY = "word_antakshari_session";
@@ -106,6 +108,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const [liveMatches, setLiveMatches] = useState<LiveMatchSummary[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
+  const [latestSpectatorCheer, setLatestSpectatorCheer] = useState<SpectatorCheerEvent | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<RoomInvitePayload | null>(null);
   const [typingDrafts, setTypingDrafts] = useState<Record<string, string>>({});
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
@@ -306,12 +309,30 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
 
     socket.on(
       "room:spectators",
-      ({ roomCode, spectatorCount }: { roomCode: string; spectatorCount: number }) => {
+      ({
+        roomCode,
+        spectatorCount,
+        spectators,
+      }: {
+        roomCode: string;
+        spectatorCount: number;
+        spectators?: SpectatorSummary[];
+      }) => {
         setRoomState((prev) =>
-          prev && prev.roomCode === roomCode ? { ...prev, spectatorCount } : prev
+          prev && prev.roomCode === roomCode
+            ? {
+                ...prev,
+                spectatorCount,
+                ...(Array.isArray(spectators) ? { spectators } : {}),
+              }
+            : prev
         );
       }
     );
+
+    socket.on("spectator:cheered", (event: SpectatorCheerEvent) => {
+      setLatestSpectatorCheer(event);
+    });
 
     socket.on("rooms:live", ({ matches }: { matches: LiveMatchSummary[] }) => {
       setLiveMatches(Array.isArray(matches) ? matches : []);
@@ -634,6 +655,17 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     [roomState]
   );
 
+  const sendSpectatorCheer = useCallback(
+    (emoji: string) => {
+      if (!socketRef.current || !roomState) return;
+      socketRef.current.emit("spectator:cheer", {
+        roomCode: roomState.roomCode,
+        emoji,
+      });
+    },
+    [roomState]
+  );
+
   const leaveRoom = useCallback(() => {
     if (isSpectating) {
       leaveSpectate();
@@ -716,6 +748,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     rejectedId: rejectedEvent?.id ?? null,
     lastAcceptedWord,
     latestChatMessage,
+    latestSpectatorCheer,
     incomingInvite,
     typingDrafts,
     createRoom,
@@ -732,6 +765,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     submitWord,
     emitTyping,
     sendQuickChat,
+    sendSpectatorCheer,
     requestRematch,
     offerDraw,
     respondDraw,

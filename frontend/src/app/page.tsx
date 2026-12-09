@@ -44,6 +44,7 @@ export default function Home() {
     rejectedId,
     lastAcceptedWord,
     latestChatMessage,
+    latestSpectatorCheer,
     incomingInvite,
     typingDrafts,
     createRoom,
@@ -60,6 +61,7 @@ export default function Home() {
     submitWord,
     emitTyping,
     sendQuickChat,
+    sendSpectatorCheer,
     requestRematch,
     offerDraw,
     respondDraw,
@@ -203,10 +205,12 @@ export default function Home() {
             rejectedId={rejectedId}
             lastAcceptedWord={lastAcceptedWord}
             latestChatMessage={latestChatMessage}
+            latestSpectatorCheer={latestSpectatorCheer}
             typingDrafts={typingDrafts}
             onSubmitWord={submitWord}
             onTypingChange={emitTyping}
             onSendQuickChat={sendQuickChat}
+            onSpectatorCheer={sendSpectatorCheer}
             onOfferDraw={offerDraw}
             onRespondDraw={respondDraw}
             onQuitMatch={quitMatch}

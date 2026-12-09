@@ -13,7 +13,9 @@ import {
   playChatPop,
 } from "../lib/sound";
 import { UserAvatar } from "./UserAvatar";
-import type { ChatMessage, Player, RoomState } from "../types/game";
+import type { ChatMessage, Player, RoomState, SpectatorCheerEvent } from "../types/game";
+
+const SPECTATOR_CHEER_EMOJIS = ["🔥", "👏", "🤯", "❤️", "🎉", "⚡"];
 
 const QUICK_CHAT_OPTIONS = [
   "🔥 Nice!",
@@ -102,10 +104,12 @@ interface ArenaProps {
     id: number;
   } | null;
   latestChatMessage: ChatMessage | null;
+  latestSpectatorCheer?: SpectatorCheerEvent | null;
   typingDrafts: Record<string, string>;
   onSubmitWord: (word: string) => void;
   onTypingChange: (isTyping: boolean, draft?: string) => void;
   onSendQuickChat: (text: string) => void;
+  onSpectatorCheer?: (emoji: string) => void;
   onOfferDraw: () => void;
   onRespondDraw: (accept: boolean) => void;
   onQuitMatch: () => void;
@@ -128,10 +132,12 @@ export function Arena({
   rejectedId,
   lastAcceptedWord,
   latestChatMessage,
+  latestSpectatorCheer,
   typingDrafts,
   onSubmitWord,
   onTypingChange,
   onSendQuickChat,
+  onSpectatorCheer,
   onOfferDraw,
   onRespondDraw,
   onQuitMatch,
@@ -152,6 +158,10 @@ export function Arena({
   const [peekData, setPeekData] = useState<WordMeaningResult | null>(null);
   const [showMatchMenu, setShowMatchMenu] = useState(false);
   const [showQuickChat, setShowQuickChat] = useState(false);
+  const [showSpectatorsList, setShowSpectatorsList] = useState(false);
+  const [floatingCheers, setFloatingCheers] = useState<
+    Array<SpectatorCheerEvent & { leftPercent: number }>
+  >([]);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [pasteBlockedMsg, setPasteBlockedMsg] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
@@ -167,6 +177,9 @@ export function Arena({
   const lastRejectedIdRef = useRef<number | null>(null);
   const lastChatIdRef = useRef<string | null>(null);
   const lastChatSentAtRef = useRef<number>(0);
+  const lastCheerIdRef = useRef<string | null>(null);
+  const lastCheerSentAtRef = useRef<number>(0);
+  const cheerTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteBlockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -248,14 +261,37 @@ export function Arena({
   // Cleanup timers on unmount
   useEffect(() => {
     const reactionTimers = reactionTimersRef.current;
+    const cheerTimers = cheerTimersRef.current;
     return () => {
       reactionTimers.forEach((timer) => clearTimeout(timer));
       reactionTimers.clear();
+      cheerTimers.forEach((timer) => clearTimeout(timer));
+      cheerTimers.clear();
       if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
       if (pasteBlockedTimerRef.current) clearTimeout(pasteBlockedTimerRef.current);
       if (speedBonusTimerRef.current) clearTimeout(speedBonusTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if ((roomState.spectatorCount || 0) === 0 && showSpectatorsList) {
+      setShowSpectatorsList(false);
+    }
+  }, [roomState.spectatorCount, showSpectatorsList]);
+
+  useEffect(() => {
+    if (!latestSpectatorCheer || latestSpectatorCheer.id === lastCheerIdRef.current) return;
+    lastCheerIdRef.current = latestSpectatorCheer.id;
+    const leftPercent = 16 + Math.floor(Math.random() * 68);
+    const cheerId = latestSpectatorCheer.id;
+
+    setFloatingCheers((prev) => [...prev.slice(-11), { ...latestSpectatorCheer, leftPercent }]);
+    const timer = setTimeout(() => {
+      cheerTimersRef.current.delete(timer);
+      setFloatingCheers((prev) => prev.filter((item) => item.id !== cheerId));
+    }, 2250);
+    cheerTimersRef.current.add(timer);
+  }, [latestSpectatorCheer]);
 
   const roomHasBot = Boolean(roomState.isSoloBot || roomState.players.some((p) => p.isBot));
 
@@ -742,16 +778,72 @@ export function Arena({
             <span>{formatClock(matchTimeLeft)}</span>
           </div>
 
-          {/* Right: Spectator Count + Mute + Match Options or Leave Spectate */}
+          {/* Right: Spectator Count (tappable for viewer names) + Mute + Match Options or Leave Spectate */}
           <div className="relative flex items-center gap-1.5">
             {(roomState.spectatorCount || 0) > 0 && (
-              <span
-                title={`${roomState.spectatorCount} watching live`}
-                className="flex h-7 items-center gap-1 rounded-full border border-white/15 bg-neutral-900 px-2 font-mono text-[10px] font-bold text-neutral-300"
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setShowMatchMenu(false);
+                  setShowSpectatorsList((v) => !v);
+                }}
+                aria-label="Show who is spectating"
+                className={`flex h-7 items-center gap-1 rounded-full border px-2 font-mono text-[10px] font-bold transition active:scale-95 ${
+                  showSpectatorsList
+                    ? "border-[#2EE59D]/60 bg-[#2EE59D]/15 text-[#7BFFC8]"
+                    : "border-white/15 bg-neutral-900 text-neutral-300 hover:bg-neutral-800"
+                }`}
               >
                 <span>👀</span>
                 <span>{roomState.spectatorCount}</span>
-              </span>
+              </button>
+            )}
+
+            {showSpectatorsList && (roomState.spectatorCount || 0) > 0 && (
+              <div
+                onPointerDown={(e) => e.preventDefault()}
+                className="absolute right-0 top-full mt-1.5 z-50 w-56 rounded-2xl border border-white/15 bg-neutral-900/95 p-2 shadow-2xl backdrop-blur-md animate-pop-in"
+              >
+                <div className="mb-1.5 flex items-center justify-between px-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#7BFFC8]">
+                    👀 Watching Live ({roomState.spectatorCount})
+                  </span>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => setShowSpectatorsList(false)}
+                    className="text-[11px] font-bold text-neutral-400 hover:text-white"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <ul className="max-h-44 space-y-1 overflow-y-auto pr-0.5">
+                  {(roomState.spectators || []).map((spec) => (
+                    <li
+                      key={spec.userId}
+                      className="flex items-center gap-2 rounded-xl bg-black/40 px-2 py-1.5"
+                    >
+                      <UserAvatar
+                        name={spec.displayName}
+                        avatarColor={spec.avatarColor}
+                        avatarEmoji={spec.avatarEmoji}
+                        avatarImage={spec.avatarUrl}
+                        size="xs"
+                        className="!h-6 !w-6 !text-[10px]"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-bold text-white leading-tight">
+                          {spec.displayName}
+                        </p>
+                        <p className="truncate text-[10px] text-[#7BFFC8]/80 leading-tight">
+                          @{spec.username}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             <button
               type="button"
@@ -959,11 +1051,12 @@ export function Arena({
         </div>
       </div>
 
-      {/* 2. ROOMY WORD CHAIN STREAM ONLY (Honeycomb background) */}
-      <main
-        ref={chatContainerRef}
-        className="honeycomb-bg relative flex-1 overflow-y-auto overscroll-contain px-2.5 py-2 space-y-2"
-      >
+      {/* 2. ROOMY WORD CHAIN STREAM ONLY (Honeycomb background + floating spectator cheers) */}
+      <div className="relative flex flex-1 min-h-0 flex-col">
+        <main
+          ref={chatContainerRef}
+          className="honeycomb-bg relative flex-1 overflow-y-auto overscroll-contain px-2.5 py-2 space-y-2"
+        >
         {!isConnected && (
           <div className="sticky top-0 z-20 mx-auto max-w-xs rounded-full bg-rose-600 px-3 py-1 text-center text-[11px] font-bold text-white shadow-md animate-pulse">
             🔄 Connection lost — reconnecting...
@@ -1235,6 +1328,28 @@ export function Arena({
         )}
       </main>
 
+        {/* Silent Floating Spectator Cheers Overlay */}
+        {floatingCheers.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden z-20"
+          >
+            {floatingCheers.map((cheer) => (
+              <div
+                key={cheer.id}
+                style={{ left: `${cheer.leftPercent}%` }}
+                className="animate-cheer-float absolute bottom-3 -translate-x-1/2 flex flex-col items-center"
+              >
+                <span className="text-3xl drop-shadow-md">{cheer.emoji}</span>
+                <span className="mt-0.5 whitespace-nowrap rounded-full border border-white/15 bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white shadow-md backdrop-blur-xs">
+                  {cheer.spectatorName}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* 2.5 PINNED LIVE OPPONENT TYPING STRIP (Always visible above input bar even with open keyboard) */}
       {typingPlayer && roomState.status === "active" && !isMyTurn && (
         (() => {
@@ -1265,39 +1380,67 @@ export function Arena({
         })()
       )}
 
-      {/* 3. SLIM BOTTOM BAR (Spectator bar when watching, Input + Quick Chat when playing) */}
+      {/* 3. SLIM BOTTOM BAR (Spectator bar + Live Cheer strip when watching, Input + Quick Chat when playing) */}
       {isSpectator ? (
-        <footer className="relative flex items-center justify-between gap-2 border-t border-[#2EE59D]/30 bg-black px-3 py-2 shadow-2xl z-30 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#2EE59D]/40 bg-[#2EE59D]/15 font-serif text-lg font-black text-[#7BFFC8]">
-              {requiredLetter || "★"}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500 animate-ping" />
-                <span className="text-[10px] font-black uppercase tracking-wider text-[#7BFFC8]">
-                  Spectating #{roomState.roomCode}
-                </span>
+        <footer className="relative border-t border-[#2EE59D]/30 bg-black px-3 py-2 shadow-2xl z-30 shrink-0">
+          {roomState.status === "active" && onSpectatorCheer && (
+            <div className="mb-2 flex items-center justify-between gap-1 rounded-xl border border-white/10 bg-neutral-900/90 px-2 py-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 pl-1">
+                Cheer Live
+              </span>
+              <div className="flex items-center gap-1">
+                {SPECTATOR_CHEER_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      const now = Date.now();
+                      if (now - lastCheerSentAtRef.current < 550) return;
+                      lastCheerSentAtRef.current = now;
+                      onSpectatorCheer(emoji);
+                    }}
+                    aria-label={`Send cheer ${emoji}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-black/50 text-base transition active:scale-90 hover:border-[#2EE59D]/50 hover:bg-[#2EE59D]/15"
+                  >
+                    {emoji}
+                  </button>
+                ))}
               </div>
-              <p className="truncate text-xs font-semibold text-neutral-300">
-                {roomState.status !== "active"
-                  ? "Match finished"
-                  : typingPlayer
-                  ? `${typingPlayer.name} is typing${typingDraft ? `: ${typingDraft}` : "..."}`
-                  : `${activeTurnPlayer?.name || "Player"}'s turn${
-                      requiredLetter ? ` • Start with ${requiredLetter}` : ""
-                    }`}
-              </p>
             </div>
-          </div>
+          )}
 
-          <button
-            type="button"
-            onClick={onLeaveSpectate}
-            className="shrink-0 rounded-xl border border-white/15 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition active:scale-95 hover:bg-neutral-800"
-          >
-            Back to Lobby
-          </button>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#2EE59D]/40 bg-[#2EE59D]/15 font-serif text-lg font-black text-[#7BFFC8]">
+                {requiredLetter || "★"}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500 animate-ping" />
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#7BFFC8]">
+                    Spectating #{roomState.roomCode}
+                  </span>
+                </div>
+                <p className="truncate text-xs font-semibold text-neutral-300">
+                  {roomState.status !== "active"
+                    ? "Match finished"
+                    : typingPlayer
+                    ? `${typingPlayer.name} is typing${typingDraft ? `: ${typingDraft}` : "..."}`
+                    : `${activeTurnPlayer?.name || "Player"}'s turn${
+                        requiredLetter ? ` • Start with ${requiredLetter}` : ""
+                      }`}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onLeaveSpectate}
+              className="shrink-0 rounded-xl border border-white/15 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition active:scale-95 hover:bg-neutral-800"
+            >
+              Back to Lobby
+            </button>
+          </div>
         </footer>
       ) : (
         <footer

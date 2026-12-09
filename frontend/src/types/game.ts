@@ -181,6 +181,25 @@ export interface RoomState {
   endReason?: MatchEndReason | null;
   winnerId?: string | null;
   spectatorCount?: number;
+  spectators?: SpectatorSummary[];
+}
+
+export interface SpectatorSummary {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface SpectatorCheerEvent {
+  id: string;
+  emoji: string;
+  spectatorName: string;
+  spectatorUsername: string;
+  avatarColor: string;
+  timestamp: number;
 }
 
 export interface LiveMatchSummary {
