@@ -5,7 +5,9 @@ import { submitBotWord } from "./gameEngine.js";
 import type { BotDifficulty, RoomState } from "./types.js";
 
 const FRIENDLY_START_LETTERS = "abcdefghlmnprst";
-const HARD_TRICKY_ENDINGS = new Set(["q", "x", "z", "k", "j", "v"]);
+// Exclude "k" because English has ~4x more -k words than -x/-z/-q/-j/-v combined,
+// which otherwise causes repetitive -k spam.
+const HARD_TRICKY_ENDINGS = new Set(["x", "z", "q", "j", "v", "w"]);
 
 const botTimersByRoom = new Map<string, Set<NodeJS.Timeout>>();
 
@@ -33,12 +35,48 @@ export function cancelBotTurn(roomCode: string): void {
   botTimersByRoom.delete(code);
 }
 
-function sampleFromPool(pool: string[], maxSamples = 80): string | null {
+function sampleFromPool(pool: string[]): string | null {
   if (pool.length === 0) return null;
-  if (pool.length <= maxSamples) {
-    return pool[Math.floor(Math.random() * pool.length)] || null;
-  }
   return pool[Math.floor(Math.random() * pool.length)] || null;
+}
+
+function sampleAvoidingRecentEndings(pool: string[], recentEndings: Set<string>): string | null {
+  if (pool.length === 0) return null;
+  if (recentEndings.size > 0) {
+    const fresh = pool.filter((w) => !recentEndings.has(w[w.length - 1] || ""));
+    if (fresh.length > 0) {
+      return sampleFromPool(fresh);
+    }
+  }
+  return sampleFromPool(pool);
+}
+
+/**
+ * Groups tricky-ending candidates by their ending letter and picks an ending letter
+ * uniformly at random first so large letter buckets (e.g. -w or -x) don't drown out rarer ones (-z/-v/-q/-j).
+ */
+function sampleBalancedTrickyWord(pool: string[], recentEndings: Set<string>): string | null {
+  const tricky = pool.filter((w) => HARD_TRICKY_ENDINGS.has(w[w.length - 1] || ""));
+  if (tricky.length === 0) return null;
+
+  const nonRepeating = tricky.filter((w) => !recentEndings.has(w[w.length - 1] || ""));
+  const source = nonRepeating.length > 0 ? nonRepeating : tricky;
+
+  const byEnding = new Map<string, string[]>();
+  for (const word of source) {
+    const endChar = word[word.length - 1] || "";
+    const bucket = byEnding.get(endChar);
+    if (bucket) {
+      bucket.push(word);
+    } else {
+      byEnding.set(endChar, [word]);
+    }
+  }
+
+  const endings = Array.from(byEnding.keys());
+  const chosenEnding = endings[Math.floor(Math.random() * endings.length)];
+  if (!chosenEnding) return null;
+  return sampleFromPool(byEnding.get(chosenEnding) || []);
 }
 
 export function pickBotWord(
@@ -56,42 +94,49 @@ export function pickBotWord(
   const candidates = getWordsStartingWith(letter).filter((w) => !usedSet.has(w));
   if (candidates.length === 0) return null;
 
+  const recentEndings = new Set(
+    usedWords
+      .slice(-4)
+      .map((w) => w[w.length - 1]?.toLowerCase() || "")
+      .filter(Boolean)
+  );
+
   if (difficulty === "easy") {
     const shortPool = candidates.filter((w) => w.length >= 3 && w.length <= 5);
     const pool = shortPool.length > 0 ? shortPool : candidates.filter((w) => w.length <= 7);
-    return sampleFromPool(pool.length > 0 ? pool : candidates);
+    return sampleAvoidingRecentEndings(pool.length > 0 ? pool : candidates, recentEndings);
   }
 
   if (difficulty === "insane") {
     // Insane: long high-scoring words (8-14 letters => +2 length bonus + high base score)
-    // and strongly favor tricky endings (~70% chance when available)
+    // and balanced tricky endings (~65% chance when available) without repeating recent endings
     const longPool = candidates.filter((w) => w.length >= 8 && w.length <= 14);
     const strongPool = longPool.length > 0 ? longPool : candidates.filter((w) => w.length >= 6);
-    const trickyLongPool = strongPool.filter((w) => HARD_TRICKY_ENDINGS.has(w[w.length - 1] || ""));
-    if (trickyLongPool.length > 0 && Math.random() < 0.7) {
-      return sampleFromPool(trickyLongPool);
+    if (strongPool.length > 0 && Math.random() < 0.65) {
+      const trickyWord = sampleBalancedTrickyWord(strongPool, recentEndings);
+      if (trickyWord) return trickyWord;
     }
     if (strongPool.length > 0) {
-      return sampleFromPool(strongPool);
+      return sampleAvoidingRecentEndings(strongPool, recentEndings);
     }
-    return sampleFromPool(candidates);
+    return sampleAvoidingRecentEndings(candidates, recentEndings);
   }
 
   if (difficulty === "hard") {
     const bonusPool = candidates.filter((w) => w.length >= 6 && w.length <= 9);
-    const trickyPool = bonusPool.filter((w) => HARD_TRICKY_ENDINGS.has(w[w.length - 1] || ""));
-    if (trickyPool.length > 0 && Math.random() < 0.35) {
-      return sampleFromPool(trickyPool);
+    if (bonusPool.length > 0 && Math.random() < 0.35) {
+      const trickyWord = sampleBalancedTrickyWord(bonusPool, recentEndings);
+      if (trickyWord) return trickyWord;
     }
     if (bonusPool.length > 0) {
-      return sampleFromPool(bonusPool);
+      return sampleAvoidingRecentEndings(bonusPool, recentEndings);
     }
-    return sampleFromPool(candidates);
+    return sampleAvoidingRecentEndings(candidates, recentEndings);
   }
 
   // Medium: balanced 4-7 letter words
   const medPool = candidates.filter((w) => w.length >= 4 && w.length <= 7);
-  return sampleFromPool(medPool.length > 0 ? medPool : candidates);
+  return sampleAvoidingRecentEndings(medPool.length > 0 ? medPool : candidates, recentEndings);
 }
 
 function getTimingProfile(difficulty: BotDifficulty): {
