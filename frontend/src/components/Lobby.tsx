@@ -106,11 +106,11 @@ function Chips<T extends string | number>({
               aria-pressed={active}
               onClick={() => onChange(opt.value)}
               className={cx(
-                "h-11 rounded-xl border text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40",
+                "h-11 rounded-xl border text-sm font-bold transition-all duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40",
                 mono && "font-mono",
                 active
-                  ? "border-[#2EE59D]/70 bg-[#2EE59D]/[0.14] text-[#7BFFC8]"
-                  : "border-white/10 bg-black/30 text-white/60 enabled:hover:text-white",
+                  ? "border-[#2EE59D]/70 bg-[#2EE59D]/[0.16] text-[#7BFFC8] shadow-[0_0_16px_-4px_rgba(46,229,157,0.35)]"
+                  : "border-white/10 bg-black/30 text-white/60 enabled:hover:border-white/25 enabled:hover:text-white",
                 FOCUS_RING
               )}
             >
@@ -312,19 +312,21 @@ export function Lobby({
               aria-label={`Copy room code ${roomState.roomCode.split("").join(" ")}`}
               className={cx(
                 GLASS_CARD,
-                "w-full px-4 pb-4 pt-4 text-center transition active:scale-[0.99]",
+                "group w-full px-4 pb-4 pt-4 text-center transition hover:border-[#2EE59D]/40 active:scale-[0.98]",
                 FOCUS_RING
               )}
             >
-              <span className="text-[13px] font-medium text-white/60">
-                Room code, tap to copy
+              <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white/60 group-hover:text-[#7BFFC8]">
+                <span>Room code, tap to copy</span>
+                <span aria-hidden="true" className="text-xs opacity-60">📋</span>
               </span>
               <span aria-hidden="true" className="mt-3 flex justify-center gap-2">
                 {roomState.roomCode.split("").map((ch, i) => (
                   <WordTile
                     key={`${ch}-${i}`}
                     ch={ch}
-                    className="!h-[58px] !w-[50px] !text-[32px] font-mono sm:!h-[62px] sm:!w-[54px] sm:!text-[34px]"
+                    style={{ animationDelay: `${i * 0.14}s` }}
+                    className="animate-tile-float !h-[58px] !w-[50px] !text-[32px] font-mono sm:!h-[62px] sm:!w-[54px] sm:!text-[34px]"
                   />
                 ))}
               </span>
@@ -383,7 +385,7 @@ export function Lobby({
                   return (
                     <li
                       key={p.id}
-                      className="flex h-14 items-center gap-3 rounded-2xl border border-white/10 bg-black/30 px-3"
+                      className="flex h-14 items-center gap-3 rounded-2xl border border-white/10 bg-black/30 px-3 animate-tile-snap"
                     >
                       <UserAvatar
                         name={p.name}
@@ -446,8 +448,9 @@ export function Lobby({
                         </span>
                       </>
                     ) : (
-                      <span className="text-[13px] font-medium text-white/40">
-                        Waiting for player {roomState.players.length + i + 1}…
+                      <span className="flex items-center gap-2 text-[13px] font-medium text-white/45">
+                        <span className="h-2 w-2 rounded-full bg-[#2EE59D]/70 animate-ping" />
+                        <span>Waiting for player {roomState.players.length + i + 1}…</span>
                       </span>
                     )}
                   </li>
@@ -654,10 +657,14 @@ export function Lobby({
               id="mode-panel"
               role="tabpanel"
               aria-labelledby={`tab-${mode}`}
-              className={cx(GLASS_CARD, "mt-3 flex min-h-[258px] flex-col p-4 pb-5")}
+              className={cx(GLASS_CARD, "mt-3 flex min-h-[268px] flex-col p-4 pb-5")}
             >
               {mode === "solo" && (
-                <form onSubmit={handleStartBot} className="flex flex-1 flex-col justify-between">
+                <form
+                  key="panel-solo"
+                  onSubmit={handleStartBot}
+                  className="flex flex-1 flex-col justify-between animate-tile-snap"
+                >
                   <div className="space-y-4">
                     <Chips
                       label="Bot difficulty"
@@ -672,15 +679,28 @@ export function Lobby({
                       onChange={setMatchDuration}
                       mono
                     />
+                    <p className="rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-center text-[11px] font-medium text-white/65">
+                      {botDifficulty === "easy" ? (
+                        <>🤖 <strong className="text-[#7BFFC8]">WordBot Chill</strong> • Short 3–5 letter words, relaxed pace</>
+                      ) : botDifficulty === "hard" ? (
+                        <>⚡ <strong className="text-amber-300">WordBot Pro</strong> • Fast 6–9 letter combos, tricky endings</>
+                      ) : (
+                        <>🤖 <strong className="text-[#7BFFC8]">WordBot Smart</strong> • Balanced 4–7 letter challenge</>
+                      )}
+                    </p>
                   </div>
-                  <TactileButton type="submit" disabled={!isConnected} className="mt-5">
+                  <TactileButton type="submit" disabled={!isConnected} className="mt-4">
                     Play Solo vs Bot
                   </TactileButton>
                 </form>
               )}
 
               {mode === "create" && (
-                <form onSubmit={handleCreate} className="flex flex-1 flex-col justify-between">
+                <form
+                  key="panel-create"
+                  onSubmit={handleCreate}
+                  className="flex flex-1 flex-col justify-between animate-tile-snap"
+                >
                   <div className="space-y-4">
                     <Chips
                       label="Room size"
@@ -696,48 +716,87 @@ export function Lobby({
                       onChange={setMatchDuration}
                       mono
                     />
+                    <p className="rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-center text-[11px] font-medium text-white/65">
+                      {maxPlayers === 2 ? (
+                        <>⚔️ Classic <strong className="text-[#7BFFC8]">1v1 Duel</strong> • You can add a Bot inside too!</>
+                      ) : maxPlayers === 3 ? (
+                        <>🎲 <strong className="text-[#7BFFC8]">3-Player Trio</strong> • Play with 2 friends or add a Bot</>
+                      ) : (
+                        <>🔥 <strong className="text-[#7BFFC8]">4-Player Squad</strong> • Ludo-style turn rotation</>
+                      )}
+                    </p>
                   </div>
-                  <TactileButton type="submit" disabled={!isConnected} className="mt-5">
+                  <TactileButton type="submit" disabled={!isConnected} className="mt-4">
                     Create Private Room
                   </TactileButton>
                 </form>
               )}
 
               {mode === "join" && (
-                <form onSubmit={handleJoin} noValidate className="flex flex-1 flex-col justify-between">
+                <form
+                  key="panel-join"
+                  onSubmit={handleJoin}
+                  noValidate
+                  className="flex flex-1 flex-col justify-between animate-tile-snap"
+                >
                   <div>
                     <label
                       htmlFor="room-code"
-                      className="mb-2 block text-[13px] font-medium text-white/60"
+                      className="mb-3 block text-center text-[13px] font-medium text-white/60"
                     >
-                      Room code from your host
+                      Tap to enter 5-letter room code
                     </label>
-                    <input
-                      id="room-code"
-                      value={roomCodeInput}
-                      onChange={(e) => {
-                        setRoomCodeInput(
-                          e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5)
+                    <div className="relative mx-auto flex max-w-[310px] justify-center gap-2 py-1">
+                      {Array.from({ length: 5 }, (_, idx) => {
+                        const char = roomCodeInput[idx] || "";
+                        const isActiveSlot = idx === Math.min(roomCodeInput.length, 4) && roomCodeInput.length < 5;
+                        return char ? (
+                          <WordTile
+                            key={`slot-${idx}-${char}`}
+                            ch={char}
+                            lit={roomCodeInput.length === 5}
+                            className="animate-tile-snap !h-[62px] !w-[52px] !text-[32px] font-mono"
+                          />
+                        ) : (
+                          <span
+                            key={`empty-${idx}`}
+                            aria-hidden="true"
+                            className={cx(
+                              "flex h-[62px] w-[52px] items-center justify-center rounded-[9px] border-2 border-dashed font-mono text-xl font-bold transition",
+                              joinError
+                                ? "border-[#FF4D67]/60 bg-[#FF4D67]/10 text-[#FF8A9B]"
+                                : isActiveSlot
+                                ? "border-[#2EE59D]/80 bg-[#2EE59D]/[0.08] text-[#7BFFC8] animate-pulse"
+                                : "border-white/15 bg-black/40 text-white/20"
+                            )}
+                          >
+                            {"TIGER"[idx]}
+                          </span>
                         );
-                        setJoinError("");
-                      }}
-                      placeholder="TIGER"
-                      maxLength={5}
-                      autoComplete="off"
-                      autoCapitalize="characters"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      aria-invalid={Boolean(joinError)}
-                      aria-describedby="code-msg"
-                      className={cx(
-                        "h-[88px] w-full rounded-2xl border-2 bg-black/60 pl-[0.3em] text-center font-mono text-[42px] font-extrabold tracking-[0.3em] text-white placeholder:text-white/20 focus:outline-none",
-                        joinError ? "border-[#FF4D67]" : "border-white/20 focus:border-[#2EE59D]"
-                      )}
-                    />
+                      })}
+                      <input
+                        id="room-code"
+                        value={roomCodeInput}
+                        onChange={(e) => {
+                          setRoomCodeInput(
+                            e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5)
+                          );
+                          setJoinError("");
+                        }}
+                        maxLength={5}
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        aria-invalid={Boolean(joinError)}
+                        aria-describedby="code-msg"
+                        className="absolute inset-0 h-full w-full cursor-text opacity-0"
+                      />
+                    </div>
                     <p
                       id="code-msg"
                       role="alert"
-                      className="mt-2 min-h-[20px] text-center text-[13px] text-[#FF8A9B]"
+                      className="mt-3 min-h-[20px] text-center text-[13px] text-[#FF8A9B]"
                     >
                       {joinError}
                     </p>
