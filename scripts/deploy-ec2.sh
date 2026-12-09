@@ -35,6 +35,8 @@ echo "==> [2/4] Building containers on server"
 
 echo "==> [3/4] Restarting updated services"
 "${COMPOSE[@]}" up -d --remove-orphans
+"${COMPOSE[@]}" exec -T nginx nginx -t
+"${COMPOSE[@]}" exec -T nginx nginx -s reload
 
 HTTP_PORT_VAL="$(grep -E '^HTTP_PORT=' .env | tail -n 1 | cut -d '=' -f 2- | tr -d '"\r' || true)"
 HTTP_PORT_VAL="${HTTP_PORT_VAL:-8080}"
