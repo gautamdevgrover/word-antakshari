@@ -37,6 +37,8 @@ export default function Home() {
     isConnected,
     roomState,
     currentPlayer,
+    isSpectating,
+    liveMatches,
     errorMessage,
     rejectedReason,
     rejectedId,
@@ -51,6 +53,9 @@ export default function Home() {
     addBotToRoom,
     removeBotFromRoom,
     joinRoom,
+    spectateRoom,
+    leaveSpectate,
+    refreshLiveMatches,
     startGame,
     submitWord,
     emitTyping,
@@ -102,7 +107,9 @@ export default function Home() {
   };
 
   const inActiveArena =
-    Boolean(roomState) && roomState?.status !== "waiting" && Boolean(currentPlayer);
+    Boolean(roomState) &&
+    roomState?.status !== "waiting" &&
+    (Boolean(currentPlayer) || isSpectating);
 
   if (authLoading) {
     return (
@@ -167,6 +174,7 @@ export default function Home() {
           errorMessage={errorMessage}
           authUser={user}
           pendingFriendRequests={pendingFriendRequests}
+          liveMatches={liveMatches}
           onCreateRoom={createRoom}
           onCreateBotRoom={createBotRoom}
           onUpdateDuration={updateMatchDuration}
@@ -174,6 +182,8 @@ export default function Home() {
           onAddBot={addBotToRoom}
           onRemoveBot={removeBotFromRoom}
           onJoinRoom={joinRoom}
+          onSpectateRoom={spectateRoom}
+          onRefreshLiveMatches={refreshLiveMatches}
           onStartGame={startGame}
           onLeaveRoom={leaveRoom}
           onOpenAuth={() => setAuthModalOpen(true)}
@@ -187,7 +197,7 @@ export default function Home() {
         <>
           <Arena
             roomState={roomState!}
-            currentPlayer={currentPlayer!}
+            currentPlayer={currentPlayer}
             isConnected={isConnected}
             rejectedReason={rejectedReason}
             rejectedId={rejectedId}
@@ -200,13 +210,14 @@ export default function Home() {
             onOfferDraw={offerDraw}
             onRespondDraw={respondDraw}
             onQuitMatch={quitMatch}
+            onLeaveSpectate={leaveSpectate}
             onClearRejectedReason={clearRejectedReason}
           />
 
           {roomState?.status === "game_over" && (
             <GameOverModal
               roomState={roomState}
-              currentPlayer={currentPlayer!}
+              currentPlayer={currentPlayer}
               onRematch={requestRematch}
               onLeaveRoom={leaveRoom}
             />
@@ -233,6 +244,7 @@ export default function Home() {
           onOpenAuth={() => setAuthModalOpen(true)}
           onInviteFriend={sendInvite}
           onJoinRoomCode={handleJoinRoomCode}
+          onSpectateRoomCode={spectateRoom}
           onViewProfile={(username) => setViewingUsername(username)}
         />
       )}
@@ -252,6 +264,7 @@ export default function Home() {
           onProfileUpdated={updateProfileState}
           onInviteFriend={sendInvite}
           onJoinRoomCode={handleJoinRoomCode}
+          onSpectateRoomCode={spectateRoom}
           onFriendshipChanged={() => void loadPendingRequestsCount()}
         />
       )}

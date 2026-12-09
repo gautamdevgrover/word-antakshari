@@ -3,10 +3,13 @@ import type { Server as HttpServer } from "node:http";
 import { Server, Socket } from "socket.io";
 import { config } from "./config.js";
 import { buildAvatarUrl, resolveUserFromCookieHeader } from "./lib/auth.js";
-import { getRoomState } from "./lib/gameState.js";
+import { getLiveMatchSummaries, getRoomState } from "./lib/gameState.js";
 import {
+  addSpectator,
+  getRoomSpectatorCount,
   getUserActiveSockets,
   registerUserSocket,
+  removeSpectator,
   setSocketRoom,
   unregisterUserSocket,
 } from "./lib/presence.js";
@@ -79,6 +82,26 @@ export function attachRealtime(server: HttpServer) {
     maxHttpBufferSize: 16 * 1024,
   });
 
+  const lastBroadcastStatusByRoom = new Map<string, RoomState["status"]>();
+
+  const withSpectatorCount = (room: RoomState): RoomState => ({
+    ...room,
+    spectatorCount: getRoomSpectatorCount(room.roomCode),
+  });
+
+  const emitLiveRoomsList = async (targetSocket?: Socket) => {
+    try {
+      const matches = await getLiveMatchSummaries();
+      if (targetSocket) {
+        targetSocket.emit("rooms:live", { matches });
+      } else {
+        io.emit("rooms:live", { matches });
+      }
+    } catch (err) {
+      console.error("Failed to emit live rooms list:", err);
+    }
+  };
+
   io.on("connection", async (socket: Socket) => {
     let lastChatAt = 0;
     let lastWordSubmitAt = 0;
@@ -98,7 +121,24 @@ export function attachRealtime(server: HttpServer) {
       : null;
     if (sessionUser) {
       registerUserSocket(sessionUser.id, socket.id);
+      void emitLiveRoomsList(socket);
     }
+
+    const leaveSpectating = async () => {
+      const prevCode = removeSpectator(socket.id);
+      if (!prevCode) return;
+      const stillPlayer = await getRoomState(prevCode)
+        .then((r) => Boolean(r?.players.some((p) => p.socketId === socket.id)))
+        .catch(() => false);
+      if (!stillPlayer) {
+        socket.leave(prevCode);
+      }
+      io.to(prevCode).emit("room:spectators", {
+        roomCode: prevCode,
+        spectatorCount: getRoomSpectatorCount(prevCode),
+      });
+      void emitLiveRoomsList();
+    };
 
     const resolveFreshRoomAuthUser = async (): Promise<RoomAuthUser | null> => {
       if (!authUser) return null;
@@ -127,7 +167,17 @@ export function attachRealtime(server: HttpServer) {
     };
 
     const broadcastRoom = (updatedRoom: RoomState) => {
-      io.to(updatedRoom.roomCode).emit("room:updated", updatedRoom);
+      const payload = withSpectatorCount(updatedRoom);
+      io.to(updatedRoom.roomCode).emit("room:updated", payload);
+
+      const prevStatus = lastBroadcastStatusByRoom.get(updatedRoom.roomCode);
+      if (prevStatus !== updatedRoom.status) {
+        lastBroadcastStatusByRoom.set(updatedRoom.roomCode, updatedRoom.status);
+        if (updatedRoom.status === "active" || prevStatus === "active") {
+          void emitLiveRoomsList();
+        }
+      }
+
       const roomHasBot = Boolean(updatedRoom.isSoloBot || updatedRoom.players.some((p) => p.isBot));
       if (roomHasBot && updatedRoom.status === "active") {
         void scheduleBotTurnIfNeeded(updatedRoom, io, broadcastRoom);
@@ -155,6 +205,7 @@ export function attachRealtime(server: HttpServer) {
             return;
           }
           const freshAuthUser = await resolveFreshRoomAuthUser();
+          await leaveSpectating();
           const { room, player, reconnectToken } = await createRoom(
             playerName,
             socket.id,
@@ -164,8 +215,9 @@ export function attachRealtime(server: HttpServer) {
           );
           socket.join(room.roomCode);
           setSocketRoom(socket.id, room.roomCode);
-          socket.emit("room:created", { room, player, reconnectToken });
-          io.to(room.roomCode).emit("room:updated", room);
+          const decorated = withSpectatorCount(room);
+          socket.emit("room:created", { room: decorated, player, reconnectToken });
+          io.to(room.roomCode).emit("room:updated", decorated);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to create room";
           socket.emit("game:error", { message });
@@ -192,6 +244,7 @@ export function attachRealtime(server: HttpServer) {
             return;
           }
           const freshAuthUser = await resolveFreshRoomAuthUser();
+          await leaveSpectating();
           const { room, player, reconnectToken } = await createBotRoom(
             playerName,
             socket.id,
@@ -202,7 +255,7 @@ export function attachRealtime(server: HttpServer) {
           );
           socket.join(room.roomCode);
           setSocketRoom(socket.id, room.roomCode);
-          socket.emit("room:created", { room, player, reconnectToken });
+          socket.emit("room:created", { room: withSpectatorCount(room), player, reconnectToken });
           broadcastRoom(room);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to start solo bot match";
@@ -280,6 +333,7 @@ export function attachRealtime(server: HttpServer) {
             return;
           }
           const freshAuthUser = await resolveFreshRoomAuthUser();
+          await leaveSpectating();
           const { room, player, reconnectToken } = await joinRoom(
             roomCode,
             playerName,
@@ -288,8 +342,9 @@ export function attachRealtime(server: HttpServer) {
           );
           socket.join(room.roomCode);
           setSocketRoom(socket.id, room.roomCode);
-          socket.emit("room:joined", { room, player, reconnectToken });
-          io.to(room.roomCode).emit("room:updated", room);
+          const decorated = withSpectatorCount(room);
+          socket.emit("room:joined", { room: decorated, player, reconnectToken });
+          io.to(room.roomCode).emit("room:updated", decorated);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to join room";
           socket.emit("game:error", { message });
@@ -325,19 +380,24 @@ export function attachRealtime(server: HttpServer) {
             socket.emit("room:rejoin-failed");
             return;
           }
+          await leaveSpectating();
           socket.join(result.room.roomCode);
           setSocketRoom(socket.id, result.room.roomCode);
+          const decorated = withSpectatorCount(result.room);
           socket.emit("room:joined", {
-            room: result.room,
+            room: decorated,
             player: result.player,
             reconnectToken: typeof reconnectToken === "string" ? reconnectToken : undefined,
           });
-          socket.to(result.room.roomCode).emit("room:updated", result.room);
+          socket.to(result.room.roomCode).emit("room:updated", decorated);
           if (
             result.room.status === "active" &&
             (result.room.isSoloBot || result.room.players.some((p) => p.isBot))
           ) {
             void scheduleBotTurnIfNeeded(result.room, io, broadcastRoom);
+          }
+          if (result.room.status === "active") {
+            void emitLiveRoomsList();
           }
         } catch (err) {
           console.error("Error rejoining room:", err);
@@ -345,6 +405,69 @@ export function attachRealtime(server: HttpServer) {
         }
       }
     );
+
+    socket.on("room:spectate", async ({ roomCode }: { roomCode: string }) => {
+      try {
+        if (!authUser) {
+          socket.emit("game:error", {
+            message: "Please sign in or create an account to spectate.",
+          });
+          return;
+        }
+        if (typeof roomCode !== "string" || !roomCode.trim()) {
+          socket.emit("game:error", { message: "Enter a 5-letter room code to watch." });
+          return;
+        }
+
+        const code = roomCode.trim().toUpperCase();
+        const room = await getRoomState(code);
+        if (!room) {
+          socket.emit("game:error", { message: `Room "${code}" not found or has expired.` });
+          return;
+        }
+        if (room.status === "waiting") {
+          socket.emit("game:error", {
+            message: `Match in #${code} hasn't started yet — tap Join to play!`,
+          });
+          return;
+        }
+        if (room.status === "game_over") {
+          socket.emit("game:error", {
+            message: `Match in #${code} has already finished.`,
+          });
+          return;
+        }
+        if (room.players.some((p) => p.userId === authUser.id && !p.forfeited)) {
+          socket.emit("game:error", {
+            message: "You are already a player in this match.",
+          });
+          return;
+        }
+
+        await leaveSpectating();
+        socket.join(room.roomCode);
+        addSpectator(room.roomCode, socket.id);
+
+        const decorated = withSpectatorCount(room);
+        socket.emit("room:spectating", { room: decorated });
+        io.to(room.roomCode).emit("room:spectators", {
+          roomCode: room.roomCode,
+          spectatorCount: decorated.spectatorCount || 0,
+        });
+        void emitLiveRoomsList();
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Could not spectate match";
+        socket.emit("game:error", { message });
+      }
+    });
+
+    socket.on("room:leave-spectate", async () => {
+      try {
+        await leaveSpectating();
+      } catch (err) {
+        console.error("Error leaving spectate:", err);
+      }
+    });
 
     socket.on("game:start", async ({ roomCode }: { roomCode: string }) => {
       try {
@@ -401,7 +524,7 @@ export function attachRealtime(server: HttpServer) {
     socket.on("draw:offer", async ({ roomCode }: { roomCode: string }) => {
       try {
         const room = await offerDraw(roomCode, socket.id);
-        io.to(room.roomCode).emit("room:updated", room);
+        io.to(room.roomCode).emit("room:updated", withSpectatorCount(room));
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to offer draw";
         socket.emit("game:error", { message });
@@ -413,7 +536,7 @@ export function attachRealtime(server: HttpServer) {
       async ({ roomCode, accept }: { roomCode: string; accept: boolean }) => {
         try {
           const room = await respondDraw(roomCode, socket.id, Boolean(accept));
-          io.to(room.roomCode).emit("room:updated", room);
+          broadcastRoom(room);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : "Failed to respond to draw offer";
           socket.emit("game:error", { message });
@@ -590,6 +713,7 @@ export function attachRealtime(server: HttpServer) {
         if (sessionUser) {
           unregisterUserSocket(sessionUser.id, socket.id);
         }
+        await leaveSpectating();
         const room = await handleDisconnect(socket.id);
         if (room) {
           const disconnectedPlayer = room.players.find((p) => p.socketId === socket.id);
@@ -606,7 +730,10 @@ export function attachRealtime(server: HttpServer) {
               cancelBotTurn(room.roomCode);
             }
           }
-          io.to(room.roomCode).emit("room:updated", room);
+          io.to(room.roomCode).emit("room:updated", withSpectatorCount(room));
+          if (room.status === "active") {
+            void emitLiveRoomsList();
+          }
         }
       } catch (err) {
         console.error("Error on socket disconnect:", err);

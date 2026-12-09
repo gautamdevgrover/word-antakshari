@@ -8,7 +8,7 @@ import {
   UserAvatar,
   compressAvatarFile,
 } from "./UserAvatar";
-import type { MatchHistoryItem, PublicUserProfile } from "../types/game";
+import type { MatchHistoryItem, PublicUserProfile, RoomStatus } from "../types/game";
 
 interface ProfileModalProps {
   viewer: PublicUserProfile;
@@ -19,6 +19,7 @@ interface ProfileModalProps {
   onProfileUpdated: (user: PublicUserProfile) => void;
   onInviteFriend?: (targetUserId: string) => void;
   onJoinRoomCode?: (roomCode: string) => void;
+  onSpectateRoomCode?: (roomCode: string) => void;
   onFriendshipChanged?: () => void;
 }
 
@@ -33,6 +34,7 @@ export function ProfileModal({
   onProfileUpdated,
   onInviteFriend,
   onJoinRoomCode,
+  onSpectateRoomCode,
   onFriendshipChanged,
 }: ProfileModalProps) {
   const isOwnProfile = !targetUsername || targetUsername.toLowerCase() === viewer.username.toLowerCase();
@@ -41,9 +43,14 @@ export function ProfileModal({
     isOwnProfile ? viewer : null
   );
   const [history, setHistory] = useState<MatchHistoryItem[]>([]);
-  const [presence, setPresence] = useState<{ online: boolean; roomCode: string | null }>({
+  const [presence, setPresence] = useState<{
+    online: boolean;
+    roomCode: string | null;
+    roomStatus?: RoomStatus | null;
+  }>({
     online: isOwnProfile,
     roomCode: null,
+    roomStatus: null,
   });
   const [relation, setRelation] = useState<RelationStatus>(isOwnProfile ? "self" : "none");
   const [friendshipId, setFriendshipId] = useState<string | null>(null);
@@ -80,13 +87,13 @@ export function ProfileModal({
       const data = (await res.json()) as {
         user: PublicUserProfile;
         history?: MatchHistoryItem[];
-        presence?: { online: boolean; roomCode: string | null };
+        presence?: { online: boolean; roomCode: string | null; roomStatus?: RoomStatus | null };
         relation?: RelationStatus;
         friendshipId?: string | null;
       };
       setProfileUser(data.user);
       setHistory(data.history || []);
-      setPresence(data.presence || { online: false, roomCode: null });
+      setPresence(data.presence || { online: false, roomCode: null, roomStatus: null });
       setRelation(isOwnProfile ? "self" : data.relation || "none");
       setFriendshipId(data.friendshipId || null);
 
@@ -242,7 +249,9 @@ export function ProfileModal({
                       }`}
                     />
                     {presence.roomCode
-                      ? `In Room #${presence.roomCode}`
+                      ? presence.roomStatus === "active"
+                        ? `Playing #${presence.roomCode}`
+                        : `In Room #${presence.roomCode}`
                       : presence.online
                       ? "Online now"
                       : "Offline"}
@@ -508,18 +517,33 @@ export function ProfileModal({
                 </button>
               )}
 
-              {!activeWaitingRoomCode && presence.roomCode && onJoinRoomCode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onJoinRoomCode(presence.roomCode!);
-                    onClose();
-                  }}
-                  className="rounded-xl bg-[#2EE59D] px-3 py-1.5 text-xs font-black text-[#04140D] hover:bg-[#5CF5B8]"
-                >
-                  Join #{presence.roomCode}
-                </button>
-              )}
+              {!activeWaitingRoomCode &&
+                presence.roomCode &&
+                (presence.roomStatus === "active"
+                  ? onSpectateRoomCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSpectateRoomCode(presence.roomCode!);
+                          onClose();
+                        }}
+                        className="rounded-xl border border-[#2EE59D]/40 bg-[#2EE59D]/15 px-3 py-1.5 text-xs font-black text-[#7BFFC8] hover:bg-[#2EE59D]/25"
+                      >
+                        Watch #{presence.roomCode} 👀
+                      </button>
+                    )
+                  : onJoinRoomCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJoinRoomCode(presence.roomCode!);
+                          onClose();
+                        }}
+                        className="rounded-xl bg-[#2EE59D] px-3 py-1.5 text-xs font-black text-[#04140D] hover:bg-[#5CF5B8]"
+                      >
+                        Join #{presence.roomCode}
+                      </button>
+                    ))}
             </div>
           )}
 

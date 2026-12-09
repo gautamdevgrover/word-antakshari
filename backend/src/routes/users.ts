@@ -9,7 +9,7 @@ import {
   sanitizeUser,
   validateDisplayName,
 } from "../lib/auth.js";
-import { getUserPresence } from "../lib/presence.js";
+import { resolveUserLivePresence } from "../lib/gameState.js";
 import { prisma } from "../lib/services.js";
 
 export const usersRouter = Router();
@@ -240,12 +240,11 @@ usersRouter.get("/:username", async (req, res) => {
       return;
     }
 
-    const [viewer, history] = await Promise.all([
+    const [viewer, history, presence] = await Promise.all([
       resolveUserFromCookieHeader(req.headers.cookie),
       fetchUserMatchHistory(target.id, 15),
+      resolveUserLivePresence(target.id),
     ]);
-
-    const presence = getUserPresence(target.id);
 
     let relation: "self" | "friends" | "outgoing" | "incoming" | "none" = "none";
     let friendshipId: string | null = null;

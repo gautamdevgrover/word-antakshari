@@ -88,7 +88,7 @@ const OPPONENT_THEMES = [
 
 interface ArenaProps {
   roomState: RoomState;
-  currentPlayer: Player;
+  currentPlayer: Player | null;
   isConnected: boolean;
   rejectedReason: string | null;
   rejectedId: number | null;
@@ -109,6 +109,7 @@ interface ArenaProps {
   onOfferDraw: () => void;
   onRespondDraw: (accept: boolean) => void;
   onQuitMatch: () => void;
+  onLeaveSpectate?: () => void;
   onClearRejectedReason: () => void;
 }
 
@@ -134,6 +135,7 @@ export function Arena({
   onOfferDraw,
   onRespondDraw,
   onQuitMatch,
+  onLeaveSpectate,
   onClearRejectedReason,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
@@ -175,18 +177,23 @@ export function Arena({
   const lastTickTurnSecRef = useRef<number | null>(null);
   const lastTickMatchSecRef = useRef<number | null>(null);
 
-  const isMyTurn = roomState.currentTurnPlayerId === currentPlayer.id;
+  const isSpectator = !currentPlayer;
+  const currentPlayerId = currentPlayer?.id ?? null;
+  const isMyTurn = Boolean(currentPlayerId) && roomState.currentTurnPlayerId === currentPlayerId;
   const isMultiPlayer = roomState.players.length > 2;
-  const opponent = roomState.players.find((p) => p.id !== currentPlayer.id);
+  const rightSidePlayerId = currentPlayerId ?? (!isMultiPlayer ? roomState.players[1]?.id ?? null : null);
+  const opponent = currentPlayerId
+    ? roomState.players.find((p) => p.id !== currentPlayerId)
+    : roomState.players[0];
   const activeTurnPlayer = roomState.players.find(
     (p) => p.id === roomState.currentTurnPlayerId
   );
 
-  // Assign stable opponent accent index per non-self player
+  // Assign stable opponent accent index per non-right-side player
   const opponentThemeIndexMap = new Map<string, number>();
   let oppThemeCounter = 0;
   for (const p of roomState.players) {
-    if (p.id !== currentPlayer.id) {
+    if (p.id !== rightSidePlayerId) {
       opponentThemeIndexMap.set(p.id, oppThemeCounter % OPPONENT_THEMES.length);
       oppThemeCounter++;
     }
@@ -335,7 +342,7 @@ export function Arena({
   useEffect(() => {
     if (!lastAcceptedWord || lastAcceptedWord.id === lastAcceptedIdRef.current) return;
     lastAcceptedIdRef.current = lastAcceptedWord.id;
-    const isMine = lastAcceptedWord.playerId === currentPlayer.id;
+    const isMine = Boolean(currentPlayerId) && lastAcceptedWord.playerId === currentPlayerId;
     playWordAccepted(isMine);
 
     if (isMine && lastAcceptedWord.speedBonus > 0) {
@@ -346,7 +353,7 @@ export function Arena({
         speedBonusTimerRef.current = null;
       }, 1800);
     }
-  }, [lastAcceptedWord, currentPlayer.id]);
+  }, [lastAcceptedWord, currentPlayerId]);
 
   // Sound + vibrate on word rejected
   useEffect(() => {
@@ -361,7 +368,7 @@ export function Arena({
     lastChatIdRef.current = latestChatMessage.id;
 
     const senderId = latestChatMessage.playerId;
-    const isMine = senderId === currentPlayer.id;
+    const isMine = Boolean(currentPlayerId) && senderId === currentPlayerId;
     playChatPop(isMine);
 
     const existing = reactionTimersRef.current.get(senderId);
@@ -379,7 +386,7 @@ export function Arena({
       });
     }, 3000);
     reactionTimersRef.current.set(senderId, timer);
-  }, [latestChatMessage, currentPlayer.id]);
+  }, [latestChatMessage, currentPlayerId]);
 
   // Sound + banner on server turn timeout, draw declined, or player exit event
   useEffect(() => {
@@ -602,7 +609,9 @@ export function Arena({
   const inputPlaceholder =
     roomState.status !== "active"
       ? "Match finished!"
-      : currentPlayer.forfeited
+      : isSpectator
+      ? `Spectating • Waiting for ${activeTurnPlayer?.name || "player"}...`
+      : currentPlayer?.forfeited
       ? "You exited this match"
       : isMyTurn
       ? speedBonusWindowActive
@@ -615,9 +624,9 @@ export function Arena({
       : `Waiting for ${activeTurnPlayer?.name || opponent?.name || "Opponent"}...`;
 
   const typingPlayer =
-    activeTurnPlayer && activeTurnPlayer.id !== currentPlayer.id && activeTurnPlayer.id in typingDrafts
+    activeTurnPlayer && activeTurnPlayer.id !== currentPlayerId && activeTurnPlayer.id in typingDrafts
       ? activeTurnPlayer
-      : roomState.players.find((p) => p.id !== currentPlayer.id && p.id in typingDrafts);
+      : roomState.players.find((p) => p.id !== currentPlayerId && p.id in typingDrafts);
   const typingDraft = typingPlayer ? typingDrafts[typingPlayer.id] ?? "" : "";
 
   const activeOfferer = roomState.drawOfferBy
@@ -626,14 +635,16 @@ export function Arena({
   const activeNonForfeited = roomState.players.filter((p) => !p.forfeited);
   const drawAcceptedSet = new Set(roomState.drawAcceptedBy || (roomState.drawOfferBy ? [roomState.drawOfferBy] : []));
   const hasDrawOffer = roomState.status === "active" && Boolean(roomState.drawOfferBy);
-  const iAcceptedDraw = hasDrawOffer && drawAcceptedSet.has(currentPlayer.id);
-  const drawOfferedByMe = hasDrawOffer && roomState.drawOfferBy === currentPlayer.id;
-  const drawNeedsMyResponse = hasDrawOffer && !iAcceptedDraw && !currentPlayer.forfeited;
-  const drawWaitingForOthers = hasDrawOffer && iAcceptedDraw;
+  const iAcceptedDraw = Boolean(currentPlayerId) && hasDrawOffer && drawAcceptedSet.has(currentPlayerId!);
+  const drawOfferedByMe = Boolean(currentPlayerId) && hasDrawOffer && roomState.drawOfferBy === currentPlayerId;
+  const drawNeedsMyResponse = !isSpectator && hasDrawOffer && !iAcceptedDraw && !currentPlayer?.forfeited;
+  const drawWaitingForOthers = !isSpectator && hasDrawOffer && iAcceptedDraw;
 
-  // In 2P keep Opponent Left / You Right; in 3P/4P show exact turn rotation order left-to-right
+  // In 2P player mode keep Opponent Left / You Right; in Spectator or 3P/4P show exact turn order
   const orderedHeaderPlayers =
-    !isMultiPlayer && opponent ? [opponent, currentPlayer] : roomState.players;
+    !isSpectator && !isMultiPlayer && opponent && currentPlayer
+      ? [opponent, currentPlayer]
+      : roomState.players;
 
   const headerGridCols =
     orderedHeaderPlayers.length >= 4
@@ -645,11 +656,17 @@ export function Arena({
   return (
     <div
       onPointerDown={() => unlockAudio()}
-      onCopy={(e) => e.preventDefault()}
-      onCut={(e) => e.preventDefault()}
+      onCopy={(e) => {
+        if (!isSpectator) e.preventDefault();
+      }}
+      onCut={(e) => {
+        if (!isSpectator) e.preventDefault();
+      }}
       onPaste={(e) => {
-        e.preventDefault();
-        notifyPasteBlocked();
+        if (!isSpectator) {
+          e.preventDefault();
+          notifyPasteBlocked();
+        }
       }}
       className="fixed inset-x-0 flex w-full flex-col bg-neutral-950 select-none overflow-hidden"
       style={{
@@ -725,8 +742,17 @@ export function Arena({
             <span>{formatClock(matchTimeLeft)}</span>
           </div>
 
-          {/* Right: Mute + Match Options (Draw / Exit) */}
+          {/* Right: Spectator Count + Mute + Match Options or Leave Spectate */}
           <div className="relative flex items-center gap-1.5">
+            {(roomState.spectatorCount || 0) > 0 && (
+              <span
+                title={`${roomState.spectatorCount} watching live`}
+                className="flex h-7 items-center gap-1 rounded-full border border-white/15 bg-neutral-900 px-2 font-mono text-[10px] font-bold text-neutral-300"
+              >
+                <span>👀</span>
+                <span>{roomState.spectatorCount}</span>
+              </span>
+            )}
             <button
               type="button"
               onPointerDown={(e) => e.preventDefault()}
@@ -737,19 +763,30 @@ export function Arena({
               {muted ? "🔇" : "🔊"}
             </button>
 
-            {roomState.status === "active" && !currentPlayer.forfeited && (
+            {isSpectator ? (
               <button
                 type="button"
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => setShowMatchMenu((v) => !v)}
-                aria-label="Match options"
-                className="relative flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-sm font-black text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+                onClick={onLeaveSpectate}
+                className="flex h-7 items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 text-[11px] font-bold text-rose-300 transition active:scale-90 hover:bg-rose-500/25"
               >
-                ⋯
-                {hasDrawOffer && (
-                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-black" />
-                )}
+                Leave
               </button>
+            ) : (
+              roomState.status === "active" &&
+              !currentPlayer?.forfeited && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => setShowMatchMenu((v) => !v)}
+                  aria-label="Match options"
+                  className="relative flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-neutral-900 text-sm font-black text-neutral-200 transition active:scale-90 hover:bg-neutral-800"
+                >
+                  ⋯
+                  {hasDrawOffer && (
+                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-black" />
+                  )}
+                </button>
+              )
             )}
 
             {showMatchMenu && roomState.status === "active" && (
@@ -798,7 +835,8 @@ export function Arena({
           className={`relative grid ${headerGridCols} gap-1.5 bg-neutral-950 px-2 py-1 border-b border-white/10`}
         >
           {orderedHeaderPlayers.map((p, idx) => {
-            const pIsMe = p.id === currentPlayer.id;
+            const pIsMe = Boolean(currentPlayerId) && p.id === currentPlayerId;
+            const pIsRightSide = p.id === rightSidePlayerId;
             const pHasTurn = roomState.status === "active" && roomState.currentTurnPlayerId === p.id;
             const pIsTyping = !pIsMe && roomState.status === "active" && p.id in typingDrafts;
             const pDraft = pIsTyping ? typingDrafts[p.id] ?? "" : "";
@@ -806,10 +844,10 @@ export function Arena({
             const theme = OPPONENT_THEMES[themeIdx]!;
             const reaction = reactionsByPlayer[p.id];
 
-            const activeCardClass = pIsMe
+            const activeCardClass = pIsRightSide
               ? "border-sky-400 bg-sky-500/20 shadow-[0_0_10px_rgba(56,189,248,0.28)]"
               : theme.cardActive;
-            const scoreColorClass = pIsMe ? "text-sky-400" : theme.textAccent;
+            const scoreColorClass = pIsRightSide ? "text-sky-400" : theme.textAccent;
 
             const popoverAlignClass =
               idx === 0
@@ -994,9 +1032,12 @@ export function Arena({
           </div>
         ) : (
           roomState.wordChain.map((entry, index) => {
-            const isMe = entry.playerId === currentPlayer.id;
+            const isRightBubble = Boolean(rightSidePlayerId) && entry.playerId === rightSidePlayerId;
+            const rightPlayer = isRightBubble
+              ? roomState.players.find((p) => p.id === entry.playerId) || currentPlayer
+              : null;
 
-            if (isMe) {
+            if (isRightBubble && rightPlayer) {
               return (
                 <div
                   key={`word-${index}-${entry.timestamp}`}
@@ -1024,10 +1065,10 @@ export function Arena({
                   </div>
 
                   <UserAvatar
-                    name={currentPlayer.name}
-                    avatarColor={currentPlayer.avatarColor || "sky"}
-                    avatarEmoji={currentPlayer.avatarEmoji}
-                    avatarImage={currentPlayer.avatarUrl}
+                    name={rightPlayer.name}
+                    avatarColor={rightPlayer.avatarColor || "sky"}
+                    avatarEmoji={rightPlayer.isBot ? "🤖" : rightPlayer.avatarEmoji}
+                    avatarImage={rightPlayer.avatarUrl}
                     size="xs"
                     className="border-2 border-sky-500 shadow-xs"
                   />
@@ -1093,11 +1134,56 @@ export function Arena({
           </div>
         )}
 
-        {/* WhatsApp-style Typing Bubble: ONLY shown while an opponent is actively typing */}
+        {/* WhatsApp-style Typing Bubble: ONLY shown while an opponent (or watched player) is actively typing */}
         {typingPlayer && roomState.status === "active" && (
           (() => {
+            const isRightTyping = Boolean(rightSidePlayerId) && typingPlayer.id === rightSidePlayerId;
             const themeIdx = opponentThemeIndexMap.get(typingPlayer.id) ?? 0;
             const theme = OPPONENT_THEMES[themeIdx]!;
+
+            if (isRightTyping) {
+              return (
+                <div className="flex items-end justify-end gap-2 pt-0.5 animate-pop-in">
+                  <div className="flex max-w-[78%] flex-col items-end">
+                    <div
+                      className={`relative max-w-full rounded-2xl bg-[#0284c7]/90 px-3.5 py-2 text-white shadow-sm ${
+                        typingDraft ? "border border-dashed border-white/75" : ""
+                      }`}
+                    >
+                      {typingDraft ? (
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-base font-bold tracking-wide lowercase break-all leading-tight">
+                            {typingDraft}
+                            <span className="ml-0.5 inline-block h-3.5 w-0.5 align-middle bg-white/95 animate-pulse" />
+                          </span>
+                          <span className="flex shrink-0 items-center gap-0.5 opacity-80">
+                            <span className="h-1 w-1 rounded-full bg-white animate-bounce" />
+                            <span className="h-1 w-1 rounded-full bg-white animate-bounce [animation-delay:0.2s]" />
+                            <span className="h-1 w-1 rounded-full bg-white animate-bounce [animation-delay:0.4s]" />
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="flex items-center gap-1">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce"></span>
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.2s]"></span>
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0.4s]"></span>
+                        </span>
+                      )}
+                      <span className="absolute -right-1.5 bottom-2.5 h-0 w-0 border-y-[5px] border-y-transparent border-l-[7px] border-l-[#0284c7]/90" />
+                    </div>
+                  </div>
+                  <UserAvatar
+                    name={typingPlayer.name}
+                    avatarColor={typingPlayer.avatarColor || "sky"}
+                    avatarEmoji={typingPlayer.isBot ? "🤖" : typingPlayer.avatarEmoji}
+                    avatarImage={typingPlayer.avatarUrl}
+                    size="xs"
+                    className="border-2 border-sky-500 shadow-xs"
+                  />
+                </div>
+              );
+            }
+
             return (
               <div className="flex items-end gap-2 pt-0.5 animate-pop-in">
                 <UserAvatar
@@ -1179,14 +1265,48 @@ export function Arena({
         })()
       )}
 
-      {/* 3. SLIM BOTTOM INPUT BAR + FLOATING TOGGLEABLE QUICK CHAT */}
-      <footer
-        className={`relative bg-black px-2.5 py-1.5 shadow-2xl z-30 shrink-0 transition-colors ${
-          isMyTurn && roomState.status === "active"
-            ? "border-t-2 border-sky-500"
-            : "border-t border-neutral-900"
-        }`}
-      >
+      {/* 3. SLIM BOTTOM BAR (Spectator bar when watching, Input + Quick Chat when playing) */}
+      {isSpectator ? (
+        <footer className="relative flex items-center justify-between gap-2 border-t border-[#2EE59D]/30 bg-black px-3 py-2 shadow-2xl z-30 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#2EE59D]/40 bg-[#2EE59D]/15 font-serif text-lg font-black text-[#7BFFC8]">
+              {requiredLetter || "★"}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500 animate-ping" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#7BFFC8]">
+                  Spectating #{roomState.roomCode}
+                </span>
+              </div>
+              <p className="truncate text-xs font-semibold text-neutral-300">
+                {roomState.status !== "active"
+                  ? "Match finished"
+                  : typingPlayer
+                  ? `${typingPlayer.name} is typing${typingDraft ? `: ${typingDraft}` : "..."}`
+                  : `${activeTurnPlayer?.name || "Player"}'s turn${
+                      requiredLetter ? ` • Start with ${requiredLetter}` : ""
+                    }`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLeaveSpectate}
+            className="shrink-0 rounded-xl border border-white/15 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition active:scale-95 hover:bg-neutral-800"
+          >
+            Back to Lobby
+          </button>
+        </footer>
+      ) : (
+        <footer
+          className={`relative bg-black px-2.5 py-1.5 shadow-2xl z-30 shrink-0 transition-colors ${
+            isMyTurn && roomState.status === "active"
+              ? "border-t-2 border-sky-500"
+              : "border-t border-neutral-900"
+          }`}
+        >
         {(pasteBlockedMsg || rejectedReason) && (
           <div className="absolute -top-10 left-3 right-3 rounded-xl bg-rose-600 px-3 py-1.5 text-center text-xs font-bold text-white shadow-lg animate-shake">
             {pasteBlockedMsg ? `🚫 ${pasteBlockedMsg}` : `⚠️ ${rejectedReason}`}
@@ -1380,7 +1500,8 @@ export function Arena({
             </svg>
           </button>
         </div>
-      </footer>
+        </footer>
+      )}
 
       {/* 4. WORD MEANING PEEK MODAL */}
       {peekWord && (
@@ -1459,7 +1580,7 @@ export function Arena({
                 <>
                   Leaving now counts as a forfeit and awards the win to{" "}
                   <span className="font-semibold text-emerald-400">
-                    {activeNonForfeited.find((p) => p.id !== currentPlayer.id)?.name ||
+                    {activeNonForfeited.find((p) => p.id !== currentPlayerId)?.name ||
                       opponent?.name ||
                       "your opponent"}
                   </span>

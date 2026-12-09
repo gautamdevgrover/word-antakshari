@@ -14,6 +14,7 @@ import {
 import { UserAvatar } from "./UserAvatar";
 import type {
   BotDifficulty,
+  LiveMatchSummary,
   MatchDurationSeconds,
   MaxPlayersOption,
   Player,
@@ -28,6 +29,7 @@ interface LobbyProps {
   errorMessage: string | null;
   authUser: PublicUserProfile | null;
   pendingFriendRequests?: number;
+  liveMatches?: LiveMatchSummary[];
   onCreateRoom: (
     playerName: string,
     matchDurationSeconds: MatchDurationSeconds,
@@ -43,6 +45,8 @@ interface LobbyProps {
   onAddBot: (botDifficulty: BotDifficulty) => void;
   onRemoveBot: (botPlayerId: string) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
+  onSpectateRoom?: (roomCode: string) => void;
+  onRefreshLiveMatches?: () => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
   onOpenAuth: () => void;
@@ -160,6 +164,7 @@ export function Lobby({
   errorMessage,
   authUser,
   pendingFriendRequests = 0,
+  liveMatches = [],
   onCreateRoom,
   onCreateBotRoom,
   onUpdateDuration,
@@ -167,6 +172,8 @@ export function Lobby({
   onAddBot,
   onRemoveBot,
   onJoinRoom,
+  onSpectateRoom,
+  onRefreshLiveMatches,
   onStartGame,
   onLeaveRoom,
   onOpenAuth,
@@ -197,6 +204,16 @@ export function Lobby({
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // Keep live match scores, word counts & timers fresh while browsing the Lobby
+  useEffect(() => {
+    if (roomState || !onRefreshLiveMatches) return;
+    onRefreshLiveMatches();
+    const timer = setInterval(() => {
+      onRefreshLiveMatches();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [roomState, onRefreshLiveMatches]);
 
   useEffect(() => {
     if (authUser?.displayName) {
@@ -806,12 +823,144 @@ export function Lobby({
                       {joinError}
                     </p>
                   </div>
-                  <TactileButton type="submit" disabled={!isConnected}>
-                    Join Room
-                  </TactileButton>
+                  <div className="space-y-2">
+                    <TactileButton type="submit" disabled={!isConnected}>
+                      Join Room
+                    </TactileButton>
+                    {onSpectateRoom && (
+                      <TactileButton
+                        variant="ghost"
+                        disabled={!isConnected}
+                        onClick={() => {
+                          unlockAudio();
+                          if (roomCodeInput.length < 5) {
+                            setJoinError(`Enter all 5 characters. ${5 - roomCodeInput.length} to go.`);
+                            return;
+                          }
+                          setJoinError("");
+                          onSpectateRoom(roomCodeInput.trim().toUpperCase());
+                        }}
+                      >
+                        <span>👀</span>
+                        <span>Spectate Match</span>
+                      </TactileButton>
+                    )}
+                  </div>
                 </form>
               )}
             </div>
+
+            {/* Live Matches to Spectate (Solo vs Bot & PvP) */}
+            {onSpectateRoom && (
+              <div className={cx(GLASS_CARD, "mt-3 p-3.5")}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cx(
+                        "h-2 w-2 rounded-full",
+                        liveMatches.length > 0 ? "bg-[#FF4D67] animate-ping" : "bg-white/25"
+                      )}
+                    />
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-white/85">
+                      Live Matches
+                    </h2>
+                    <span className="rounded-full border border-white/10 bg-black/40 px-2 py-0.5 font-mono text-[10px] font-bold text-[#7BFFC8]">
+                      {liveMatches.length}
+                    </span>
+                  </div>
+                  {onRefreshLiveMatches && (
+                    <button
+                      type="button"
+                      onClick={() => onRefreshLiveMatches()}
+                      aria-label="Refresh live matches"
+                      className={cx(
+                        "rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-bold text-white/65 transition hover:bg-white/[0.08] hover:text-white",
+                        FOCUS_RING
+                      )}
+                    >
+                      ↻ Refresh
+                    </button>
+                  )}
+                </div>
+
+                {liveMatches.length === 0 ? (
+                  <p className="mt-2 text-center text-[11px] text-white/45">
+                    No matches playing right now — start one or watch a friend when they play!
+                  </p>
+                ) : (
+                  <ul className="mt-2.5 space-y-2 max-h-[210px] overflow-y-auto pr-0.5">
+                    {liveMatches.map((m) => {
+                      const remainingSec = m.matchEndsAt
+                        ? Math.max(0, Math.ceil((m.matchEndsAt - Date.now()) / 1000))
+                        : m.matchDurationSeconds;
+                      const mins = Math.floor(remainingSec / 60);
+                      const secs = remainingSec % 60;
+                      const timeStr = `${mins}:${String(secs).padStart(2, "0")}`;
+                      const title =
+                        m.players.length <= 2
+                          ? `${m.players[0]?.name || "Player"} vs ${m.players[1]?.name || "Opponent"}`
+                          : `${m.players[0]?.name || "Player"} + ${m.players.length - 1} others`;
+                      const scoreSummary = m.players.map((p) => p.score).join("–");
+
+                      return (
+                        <li
+                          key={m.roomCode}
+                          className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-black/35 px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <div className="flex -space-x-2 shrink-0">
+                              {m.players.slice(0, 2).map((p) => (
+                                <UserAvatar
+                                  key={p.id}
+                                  name={p.name}
+                                  avatarColor={p.avatarColor}
+                                  avatarEmoji={p.isBot ? "🤖" : p.avatarEmoji}
+                                  avatarImage={p.avatarUrl}
+                                  size="xs"
+                                  className="ring-2 ring-[#070B0A]"
+                                />
+                              ))}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-white">{title}</p>
+                              <p className="truncate text-[10px] text-white/55">
+                                <span className="font-mono font-bold text-[#7BFFC8]">
+                                  {scoreSummary}
+                                </span>
+                                {" • "}
+                                {m.wordCount}w
+                                {" • "}
+                                <span className="font-mono">{timeStr}</span>
+                                {m.spectatorCount > 0 && (
+                                  <>
+                                    {" • "}
+                                    <span>👀 {m.spectatorCount}</span>
+                                  </>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!isConnected}
+                            onClick={() => {
+                              unlockAudio();
+                              onSpectateRoom(m.roomCode);
+                            }}
+                            className={cx(
+                              "shrink-0 rounded-xl border border-[#2EE59D]/40 bg-[#2EE59D]/15 px-3 py-1.5 text-[11px] font-black text-[#7BFFC8] transition hover:bg-[#2EE59D]/25 active:scale-95 disabled:opacity-40",
+                              FOCUS_RING
+                            )}
+                          >
+                            Watch 👀
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
 
             {installPrompt && (
               <div className="mt-3">

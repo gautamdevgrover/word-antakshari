@@ -19,6 +19,7 @@ interface FriendsModalProps {
   onOpenAuth: () => void;
   onInviteFriend: (targetUserId: string) => void;
   onJoinRoomCode?: (roomCode: string) => void;
+  onSpectateRoomCode?: (roomCode: string) => void;
   onViewProfile?: (username: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function FriendsModal({
   onOpenAuth,
   onInviteFriend,
   onJoinRoomCode,
+  onSpectateRoomCode,
   onViewProfile,
 }: FriendsModalProps) {
   const [tab, setTab] = useState<FriendsTab>(user ? initialTab : "leaderboard");
@@ -288,7 +290,9 @@ export function FriendsModal({
                       </div>
                       <p className="mt-0.5 text-[10px] text-neutral-400">
                         {f.roomCode
-                          ? `In Room #${f.roomCode}`
+                          ? f.roomStatus === "active"
+                            ? `Playing #${f.roomCode}`
+                            : `In Room #${f.roomCode}`
                           : f.online
                           ? "Online now"
                           : "Offline"}{" "}
@@ -311,18 +315,33 @@ export function FriendsModal({
                         {invitedIds[f.id] ? "Invited ✓" : "Invite"}
                       </button>
                     )}
-                    {!activeWaitingRoomCode && f.roomCode && onJoinRoomCode && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onJoinRoomCode(f.roomCode!);
-                          onClose();
-                        }}
-                        className="rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-black text-white hover:bg-emerald-500"
-                      >
-                        Join
-                      </button>
-                    )}
+                    {!activeWaitingRoomCode &&
+                      f.roomCode &&
+                      (f.roomStatus === "active"
+                        ? onSpectateRoomCode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSpectateRoomCode(f.roomCode!);
+                                onClose();
+                              }}
+                              className="rounded-xl border border-[#2EE59D]/40 bg-[#2EE59D]/15 px-2.5 py-1.5 text-[11px] font-black text-[#7BFFC8] hover:bg-[#2EE59D]/25"
+                            >
+                              Watch 👀
+                            </button>
+                          )
+                        : onJoinRoomCode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onJoinRoomCode(f.roomCode!);
+                                onClose();
+                              }}
+                              className="rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-black text-white hover:bg-emerald-500"
+                            >
+                              Join
+                            </button>
+                          ))}
                     <button
                       type="button"
                       onClick={() => void removeFriend(f.id)}

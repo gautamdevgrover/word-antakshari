@@ -5,6 +5,7 @@ import { io, Socket } from "socket.io-client";
 import type {
   BotDifficulty,
   ChatMessage,
+  LiveMatchSummary,
   MatchDurationSeconds,
   MaxPlayersOption,
   Player,
@@ -13,6 +14,7 @@ import type {
 } from "../types/game";
 
 const SESSION_KEY = "word_antakshari_session";
+const SPECTATE_KEY = "word_antakshari_spectate";
 
 interface SavedSession {
   roomCode: string;
@@ -60,6 +62,33 @@ function clearSession(): void {
   }
 }
 
+function saveSpectateSession(roomCode: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(SPECTATE_KEY, roomCode.trim().toUpperCase());
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readSpectateSession(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return sessionStorage.getItem(SPECTATE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function clearSpectateSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(SPECTATE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
@@ -68,10 +97,13 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const onMatchEndedRef = useRef(onMatchEnded);
   onMatchEndedRef.current = onMatchEnded;
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const autoRestoringSpectateRef = useRef(false);
 
   const [isConnected, setIsConnected] = useState(false);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
+  const [isSpectating, setIsSpectating] = useState(false);
+  const [liveMatches, setLiveMatches] = useState<LiveMatchSummary[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<RoomInvitePayload | null>(null);
@@ -114,10 +146,13 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       setIsConnected(false);
       setRoomState(null);
       setCurrentPlayer(null);
+      setIsSpectating(false);
+      setLiveMatches([]);
       setIncomingInvite(null);
       setLatestChatMessage(null);
       clearOpponentTyping();
       clearSession();
+      clearSpectateSession();
       currentPlayerIdRef.current = null;
       return;
     }
@@ -136,13 +171,18 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       setIsConnected(true);
       setErrorMessage(null);
 
-      // Auto-rejoin saved room on page refresh or network drop
+      // Auto-restore saved player session or ?spectate= room on page refresh
+      const params = new URLSearchParams(window.location.search);
+      const spectateParam = params.get("spectate")?.trim().toUpperCase();
+      if (spectateParam) {
+        clearSession();
+        socket.emit("room:spectate", { roomCode: spectateParam });
+        return;
+      }
+
       const saved = readSession();
       if (saved) {
-        const urlRoom = new URLSearchParams(window.location.search)
-          .get("room")
-          ?.trim()
-          .toUpperCase();
+        const urlRoom = params.get("room")?.trim().toUpperCase();
         if (urlRoom && urlRoom !== saved.roomCode.toUpperCase()) {
           clearSession();
         } else {
@@ -151,7 +191,14 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
             playerId: saved.playerId,
             reconnectToken: saved.reconnectToken,
           });
+          return;
         }
+      }
+
+      const savedSpectate = readSpectateSession();
+      if (savedSpectate) {
+        autoRestoringSpectateRef.current = true;
+        socket.emit("room:spectate", { roomCode: savedSpectate });
       }
     });
 
@@ -182,6 +229,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
           turnId: room.currentTurnPlayerId,
           status: room.status,
         };
+        autoRestoringSpectateRef.current = false;
+        clearSpectateSession();
+        setIsSpectating(false);
         saveSession(room.roomCode, player.id, reconnectToken);
         setRoomState(room);
         setCurrentPlayer(player);
@@ -210,6 +260,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
           turnId: room.currentTurnPlayerId,
           status: room.status,
         };
+        autoRestoringSpectateRef.current = false;
+        clearSpectateSession();
+        setIsSpectating(false);
         saveSession(room.roomCode, player.id, reconnectToken ?? readSession()?.reconnectToken);
         setRoomState(room);
         setCurrentPlayer(player);
@@ -228,6 +281,40 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       lastRoomMetaRef.current = null;
       setRoomState(null);
       setCurrentPlayer(null);
+      setIsSpectating(false);
+    });
+
+    socket.on("room:spectating", ({ room }: { room: RoomState }) => {
+      autoRestoringSpectateRef.current = false;
+      clearSession();
+      saveSpectateSession(room.roomCode);
+      currentPlayerIdRef.current = null;
+      currentRoomCodeRef.current = room.roomCode;
+      lastRoomMetaRef.current = {
+        turnId: room.currentTurnPlayerId,
+        status: room.status,
+      };
+      setIsSpectating(true);
+      setCurrentPlayer(null);
+      setRoomState(room);
+      setIncomingInvite(null);
+      setLatestChatMessage(null);
+      clearOpponentTyping();
+      setErrorMessage(null);
+      setRejectedEvent(null);
+    });
+
+    socket.on(
+      "room:spectators",
+      ({ roomCode, spectatorCount }: { roomCode: string; spectatorCount: number }) => {
+        setRoomState((prev) =>
+          prev && prev.roomCode === roomCode ? { ...prev, spectatorCount } : prev
+        );
+      }
+    );
+
+    socket.on("rooms:live", ({ matches }: { matches: LiveMatchSummary[] }) => {
+      setLiveMatches(Array.isArray(matches) ? matches : []);
     });
 
     socket.on("invite:received", (invite: RoomInvitePayload) => {
@@ -341,6 +428,11 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     });
 
     socket.on("game:error", ({ message }: { message: string }) => {
+      if (autoRestoringSpectateRef.current) {
+        autoRestoringSpectateRef.current = false;
+        clearSpectateSession();
+        return;
+      }
       setErrorMessage(message);
     });
 
@@ -440,12 +532,56 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const joinRoom = useCallback((roomCode: string, playerName: string) => {
     if (!socketRef.current) return;
     clearSession();
+    clearSpectateSession();
     setErrorMessage(null);
     setRejectedEvent(null);
     socketRef.current.emit("room:join", {
       roomCode: roomCode.trim().toUpperCase(),
       playerName,
     });
+  }, []);
+
+  const spectateRoom = useCallback((roomCode: string) => {
+    if (!socketRef.current) return;
+    const clean = roomCode.trim().toUpperCase();
+    if (!clean) return;
+    autoRestoringSpectateRef.current = false;
+    setErrorMessage(null);
+    setRejectedEvent(null);
+    socketRef.current.emit("room:spectate", { roomCode: clean });
+  }, []);
+
+  const leaveSpectate = useCallback(() => {
+    if (socketRef.current) {
+      socketRef.current.emit("room:leave-spectate");
+    }
+    autoRestoringSpectateRef.current = false;
+    clearSpectateSession();
+    currentPlayerIdRef.current = null;
+    currentRoomCodeRef.current = null;
+    lastRoomMetaRef.current = null;
+    setIsSpectating(false);
+    setRoomState(null);
+    setCurrentPlayer(null);
+    setLatestChatMessage(null);
+    clearOpponentTyping();
+    setErrorMessage(null);
+    setRejectedEvent(null);
+    setLastAcceptedWord(null);
+  }, [clearOpponentTyping]);
+
+  const refreshLiveMatches = useCallback(async () => {
+    try {
+      const res = await fetch("/api/rooms/live", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { matches?: LiveMatchSummary[] };
+      setLiveMatches(Array.isArray(data.matches) ? data.matches : []);
+    } catch {
+      // Ignore transient network failures
+    }
   }, []);
 
   const startGame = useCallback(() => {
@@ -499,13 +635,19 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   );
 
   const leaveRoom = useCallback(() => {
+    if (isSpectating) {
+      leaveSpectate();
+      return;
+    }
     if (socketRef.current && roomState?.roomCode) {
       socketRef.current.emit("match:quit", { roomCode: roomState.roomCode });
     }
     clearSession();
+    clearSpectateSession();
     currentPlayerIdRef.current = null;
     currentRoomCodeRef.current = null;
     lastRoomMetaRef.current = null;
+    setIsSpectating(false);
     setRoomState(null);
     setCurrentPlayer(null);
     setLatestChatMessage(null);
@@ -513,7 +655,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     setErrorMessage(null);
     setRejectedEvent(null);
     setLastAcceptedWord(null);
-  }, [clearOpponentTyping, roomState]);
+  }, [clearOpponentTyping, isSpectating, leaveSpectate, roomState]);
 
   const offerDraw = useCallback(() => {
     if (!socketRef.current || !roomState) return;
@@ -567,6 +709,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     isConnected,
     roomState,
     currentPlayer,
+    isSpectating,
+    liveMatches,
     errorMessage,
     rejectedReason: rejectedEvent?.reason ?? null,
     rejectedId: rejectedEvent?.id ?? null,
@@ -581,6 +725,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     addBotToRoom,
     removeBotFromRoom,
     joinRoom,
+    spectateRoom,
+    leaveSpectate,
+    refreshLiveMatches,
     startGame,
     submitWord,
     emitTyping,

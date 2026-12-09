@@ -93,4 +93,28 @@ export interface RoomState {
   drawAcceptedBy?: string[];
   endReason?: MatchEndReason | null;
   winnerId?: string | null;
+  spectatorCount?: number;
+}
+
+export interface LiveMatchSummary {
+  roomCode: string;
+  isSoloBot: boolean;
+  botDifficulty?: BotDifficulty;
+  maxPlayers: MaxPlayersOption;
+  matchDurationSeconds: number;
+  matchEndsAt: number | null;
+  wordCount: number;
+  spectatorCount: number;
+  players: Array<{
+    id: string;
+    name: string;
+    username?: string | null;
+    avatarColor?: string;
+    avatarEmoji?: string | null;
+    avatarUrl?: string | null;
+    score: number;
+    isBot?: boolean;
+    forfeited?: boolean;
+    connected: boolean;
+  }>;
 }

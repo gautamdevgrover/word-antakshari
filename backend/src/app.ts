@@ -3,6 +3,7 @@ import express from "express";
 import { prisma, redis } from "./lib/services.js";
 import { authRouter } from "./routes/auth.js";
 import { friendsRouter } from "./routes/friends.js";
+import { roomsRouter } from "./routes/rooms.js";
 import { usersRouter } from "./routes/users.js";
 
 // Prefer IPv4 first inside Docker containers without IPv6 routing
@@ -17,6 +18,7 @@ app.use(express.json({ limit: "16kb" }));
 app.use("/auth", authRouter);
 app.use("/users", usersRouter);
 app.use("/friends", friendsRouter);
+app.use("/rooms", roomsRouter);
 
 app.get("/health/live", (_req, res) => {
   res.json({ status: "ok", service: "backend" });

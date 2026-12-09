@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { type AuthenticatedRequest, normalizeUsername, requireAuth } from "../lib/auth.js";
-import { getUserPresence } from "../lib/presence.js";
+import { resolveUserLivePresence } from "../lib/gameState.js";
 import { prisma } from "../lib/services.js";
 
 export const friendsRouter = Router();
@@ -21,28 +21,18 @@ friendsRouter.get("/", async (req: AuthenticatedRequest, res) => {
       orderBy: { updatedAt: "desc" },
     });
 
-    const friends = [];
     const incomingRequests = [];
     const outgoingRequests = [];
+
+    const acceptedEntries: Array<{
+      row: (typeof rows)[number];
+      other: (typeof rows)[number]["requester"];
+    }> = [];
 
     for (const row of rows) {
       const other = row.requesterId === me.id ? row.addressee : row.requester;
       if (row.status === "ACCEPTED") {
-        const presence = getUserPresence(other.id);
-        friends.push({
-          friendshipId: row.id,
-          id: other.id,
-          username: other.username,
-          displayName: other.displayName,
-          avatarColor: other.avatarColor,
-          avatarEmoji: other.avatarEmoji ?? null,
-          avatarImage: other.avatarImage ?? null,
-          wins: other.wins,
-          matchesPlayed: other.matchesPlayed,
-          bestStreak: other.bestStreak,
-          online: presence.online,
-          roomCode: presence.roomCode,
-        });
+        acceptedEntries.push({ row, other });
       } else if (row.addresseeId === me.id) {
         incomingRequests.push({
           friendshipId: row.id,
@@ -75,6 +65,28 @@ friendsRouter.get("/", async (req: AuthenticatedRequest, res) => {
         });
       }
     }
+
+    const presences = await Promise.all(
+      acceptedEntries.map(({ other }) => resolveUserLivePresence(other.id))
+    );
+    const friends = acceptedEntries.map(({ row, other }, idx) => {
+      const presence = presences[idx]!;
+      return {
+        friendshipId: row.id,
+        id: other.id,
+        username: other.username,
+        displayName: other.displayName,
+        avatarColor: other.avatarColor,
+        avatarEmoji: other.avatarEmoji ?? null,
+        avatarImage: other.avatarImage ?? null,
+        wins: other.wins,
+        matchesPlayed: other.matchesPlayed,
+        bestStreak: other.bestStreak,
+        online: presence.online,
+        roomCode: presence.roomCode,
+        roomStatus: presence.roomStatus,
+      };
+    });
 
     // Sort online friends first, then alphabetically
     friends.sort((a, b) => {
