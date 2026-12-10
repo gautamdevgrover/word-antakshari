@@ -21,15 +21,18 @@ export function setSocketRoom(socketId: string, roomCode: string | null): void {
   roomBySocket.set(socketId, roomCode);
 }
 
-export function unregisterUserSocket(userId: string, socketId: string): void {
+export function unregisterUserSocket(userId: string, socketId: string): boolean {
   const set = socketsByUser.get(userId);
+  let becameOffline = false;
   if (set) {
     set.delete(socketId);
     if (set.size === 0) {
       socketsByUser.delete(userId);
+      becameOffline = true;
     }
   }
   roomBySocket.delete(socketId);
+  return becameOffline;
 }
 
 export function getUserActiveSockets(userId: string): string[] {

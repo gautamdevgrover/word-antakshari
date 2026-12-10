@@ -38,6 +38,7 @@ export interface PublicUserProfile {
   longestWord: string | null;
   currentStreak: number;
   bestStreak: number;
+  lastSeenAt?: string;
   createdAt?: string;
 }
 
@@ -55,6 +56,7 @@ export interface FriendSummary {
   online: boolean;
   roomCode: string | null;
   roomStatus?: RoomStatus | null;
+  lastSeenAt?: string | null;
 }
 
 export interface FriendRequestItem {

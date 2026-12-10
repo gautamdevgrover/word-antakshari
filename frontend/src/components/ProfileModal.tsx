@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatLastSeen, formatMatchDateTime } from "../lib/timeFormat";
 import {
   AVATAR_COLORS,
   AVATAR_COLOR_STYLES,
@@ -254,7 +255,7 @@ export function ProfileModal({
                         : `In Room #${presence.roomCode}`
                       : presence.online
                       ? "Online now"
-                      : "Offline"}
+                      : formatLastSeen(displayedUser.lastSeenAt)}
                     {displayedUser.createdAt && (
                       <> • Joined {new Date(displayedUser.createdAt).toLocaleDateString()}</>
                     )}
@@ -651,7 +652,7 @@ export function ProfileModal({
                           </span>
                         </div>
                         <span className="text-[10px] text-neutral-500">
-                          {new Date(m.createdAt).toLocaleDateString()}
+                          {formatMatchDateTime(m.createdAt)}
                         </span>
                       </div>
 

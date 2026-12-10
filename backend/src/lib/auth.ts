@@ -96,6 +96,7 @@ export function sanitizeUser(user: {
   longestWord: string | null;
   currentStreak: number;
   bestStreak: number;
+  lastSeenAt?: Date;
   createdAt?: Date;
 }): PublicUserProfile {
   return {
@@ -114,6 +115,7 @@ export function sanitizeUser(user: {
     longestWord: user.longestWord,
     currentStreak: user.currentStreak,
     bestStreak: user.bestStreak,
+    ...(user.lastSeenAt ? { lastSeenAt: user.lastSeenAt.toISOString() } : {}),
     ...(user.createdAt ? { createdAt: user.createdAt.toISOString() } : {}),
   };
 }

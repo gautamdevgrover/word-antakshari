@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatLastSeen } from "../lib/timeFormat";
 import { UserAvatar } from "./UserAvatar";
 import type {
   FriendRequestItem,
@@ -295,7 +296,7 @@ export function FriendsModal({
                             : `In Room #${f.roomCode}`
                           : f.online
                           ? "Online now"
-                          : "Offline"}{" "}
+                          : formatLastSeen(f.lastSeenAt)}{" "}
                         • {f.wins}W / {f.matchesPlayed}M • View profile ›
                       </p>
                     </div>

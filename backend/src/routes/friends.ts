@@ -85,12 +85,16 @@ friendsRouter.get("/", async (req: AuthenticatedRequest, res) => {
         online: presence.online,
         roomCode: presence.roomCode,
         roomStatus: presence.roomStatus,
+        lastSeenAt: other.lastSeenAt ? other.lastSeenAt.toISOString() : null,
       };
     });
 
-    // Sort online friends first, then alphabetically
+    // Sort online friends first, then most recently seen, then alphabetically
     friends.sort((a, b) => {
       if (a.online !== b.online) return a.online ? -1 : 1;
+      const aSeen = a.lastSeenAt ? Date.parse(a.lastSeenAt) : 0;
+      const bSeen = b.lastSeenAt ? Date.parse(b.lastSeenAt) : 0;
+      if (bSeen !== aSeen) return bSeen - aSeen;
       return a.displayName.localeCompare(b.displayName);
     });
 

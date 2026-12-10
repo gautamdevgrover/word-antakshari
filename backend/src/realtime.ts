@@ -87,6 +87,17 @@ export function attachRealtime(server: HttpServer) {
   });
 
   const lastBroadcastStatusByRoom = new Map<string, RoomState["status"]>();
+  const lastSeenWriteByUser = new Map<string, number>();
+
+  const touchUserLastSeen = (userId: string, force = false) => {
+    const now = Date.now();
+    const prev = lastSeenWriteByUser.get(userId) || 0;
+    if (!force && now - prev < 60_000) return;
+    lastSeenWriteByUser.set(userId, now);
+    void prisma.user
+      .update({ where: { id: userId }, data: { lastSeenAt: new Date(now) } })
+      .catch(() => {});
+  };
 
   const withSpectatorCount = (room: RoomState): RoomState => {
     const spectators = getRoomSpectators(room.roomCode);
@@ -130,6 +141,11 @@ export function attachRealtime(server: HttpServer) {
       : null;
     if (sessionUser) {
       registerUserSocket(sessionUser.id, socket.id);
+      touchUserLastSeen(sessionUser.id);
+      socket.use((_packet, next) => {
+        touchUserLastSeen(sessionUser.id);
+        next();
+      });
       void emitLiveRoomsList(socket);
     }
 
@@ -763,7 +779,11 @@ export function attachRealtime(server: HttpServer) {
     socket.on("disconnect", async () => {
       try {
         if (sessionUser) {
-          unregisterUserSocket(sessionUser.id, socket.id);
+          const becameOffline = unregisterUserSocket(sessionUser.id, socket.id);
+          if (becameOffline) {
+            touchUserLastSeen(sessionUser.id, true);
+            lastSeenWriteByUser.delete(sessionUser.id);
+          }
         }
         await leaveSpectating();
         const room = await handleDisconnect(socket.id);
