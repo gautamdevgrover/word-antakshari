@@ -149,7 +149,7 @@ export function playTick(urgent = false): void {
   });
 }
 
-/** Time expired on a 30s turn */
+/** Time expired on an 11s turn */
 export function playTurnTimeout(): void {
   vibrate(140);
   playTone(440, 0.16, { type: "triangle", gain: 0.15, delaySec: 0, endFreq: 330 });

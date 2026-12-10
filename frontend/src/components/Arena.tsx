@@ -464,7 +464,7 @@ export function Arena({
     }
   }, [wordInput, caretPos]);
 
-  // Real-time Turn Countdown + Tick sound on last 5 seconds of your turn
+  // Real-time Turn Countdown + Tick sound on last 4 seconds of your turn
   useEffect(() => {
     if (roomState.status !== "active" || !roomState.turnExpiresAt) {
       setTurnTimeLeft(0);
@@ -479,11 +479,11 @@ export function Arena({
       if (
         isMyTurn &&
         seconds >= 1 &&
-        seconds <= 5 &&
+        seconds <= 4 &&
         lastTickTurnSecRef.current !== seconds
       ) {
         lastTickTurnSecRef.current = seconds;
-        playTick(seconds <= 3);
+        playTick(seconds <= 2);
       }
     };
 
@@ -627,7 +627,7 @@ export function Arena({
     setCaretPos(Math.min(wordInput.length, pos));
   };
 
-  const maxTurnTime = roomState.turnDurationSeconds || 30;
+  const maxTurnTime = roomState.turnDurationSeconds || 11;
   const turnPercent = Math.min(100, Math.max(0, (turnTimeLeft / maxTurnTime) * 100));
 
   const requiredLetter = roomState.requiredLetter
@@ -717,7 +717,7 @@ export function Arena({
       <div className="relative z-30 shrink-0 bg-black text-white shadow-md">
         {/* Row 1: Compact Turn Ring | Match Clock | Mute & Menu */}
         <div className="flex items-center justify-between px-2.5 py-1 border-b border-white/10">
-          {/* Left: Compact 30s Turn Timer */}
+          {/* Left: Compact 11s Turn Timer */}
           <div className="flex items-center gap-1.5">
             <div className="relative flex h-7 w-7 items-center justify-center">
               <svg className="h-7 w-7 -rotate-90 transform" viewBox="0 0 36 36">
@@ -730,9 +730,9 @@ export function Arena({
                 />
                 <path
                   className={`transition-all duration-200 ease-linear ${
-                    turnTimeLeft <= 5
+                    turnTimeLeft <= 3
                       ? "text-rose-500 animate-pulse"
-                      : turnTimeLeft <= 10
+                      : turnTimeLeft <= 6
                       ? "text-amber-400"
                       : isMyTurn
                       ? "text-sky-400"
@@ -748,9 +748,9 @@ export function Arena({
               </svg>
               <span
                 className={`absolute font-mono text-[10px] font-black ${
-                  turnTimeLeft <= 5
+                  turnTimeLeft <= 3
                     ? "text-rose-400"
-                    : turnTimeLeft <= 10
+                    : turnTimeLeft <= 6
                     ? "text-amber-300"
                     : "text-white"
                 }`}
@@ -1040,7 +1040,7 @@ export function Arena({
         <div className="h-[2px] w-full bg-neutral-900">
           <div
             className={`h-full transition-all duration-150 ease-linear ${
-              turnTimeLeft <= 5
+              turnTimeLeft <= 3
                 ? "bg-rose-500"
                 : isMyTurn
                 ? "bg-sky-400"

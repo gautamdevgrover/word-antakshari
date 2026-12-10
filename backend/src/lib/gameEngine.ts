@@ -22,7 +22,7 @@ import type {
 } from "./types.js";
 
 const CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DEFAULT_TURN_SECONDS = 30;
+const DEFAULT_TURN_SECONDS = 11;
 const DEFAULT_MATCH_SECONDS: MatchDurationSeconds = 300; // 5 minutes
 const DEFAULT_MAX_PLAYERS: MaxPlayersOption = 2;
 const ALLOWED_MATCH_DURATIONS = new Set<number>([180, 300, 600]);
