@@ -193,8 +193,14 @@ export async function resolveUserFromCookieHeader(
   }
 }
 
-export function setSessionCookie(req: Request, res: Response, rawToken: string): void {
+export function setSessionCookie(
+  req: Request,
+  res: Response,
+  rawToken: string,
+  forceSecure?: boolean
+): void {
   const isHttps =
+    Boolean(forceSecure) ||
     req.secure ||
     req.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
 

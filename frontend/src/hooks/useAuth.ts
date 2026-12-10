@@ -10,6 +10,7 @@ interface AuthResult {
 
 export function useAuth(onAuthSessionChanged?: () => void) {
   const [user, setUser] = useState<PublicUserProfile | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
   const refreshUser = useCallback(async () => {
@@ -22,8 +23,14 @@ export function useAuth(onAuthSessionChanged?: () => void) {
         setUser(null);
         return;
       }
-      const data = (await res.json()) as { user: PublicUserProfile | null };
+      const data = (await res.json()) as {
+        user: PublicUserProfile | null;
+        googleEnabled?: boolean;
+      };
       setUser(data.user || null);
+      if (typeof data.googleEnabled === "boolean") {
+        setGoogleEnabled(data.googleEnabled);
+      }
     } catch {
       // Ignore transient network errors
     } finally {
@@ -101,6 +108,7 @@ export function useAuth(onAuthSessionChanged?: () => void) {
 
   return {
     user,
+    googleEnabled,
     authLoading,
     login,
     signup,

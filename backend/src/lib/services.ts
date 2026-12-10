@@ -25,7 +25,9 @@ export async function ensureDatabaseSchema() {
       "id" TEXT NOT NULL,
       "username" TEXT NOT NULL,
       "displayName" TEXT NOT NULL,
-      "passwordHash" TEXT NOT NULL,
+      "passwordHash" TEXT,
+      "googleId" TEXT,
+      "email" TEXT,
       "avatarColor" TEXT NOT NULL DEFAULT 'emerald',
       "wins" INTEGER NOT NULL DEFAULT 0,
       "losses" INTEGER NOT NULL DEFAULT 0,
@@ -50,6 +52,21 @@ export async function ensureDatabaseSchema() {
   `);
   await prisma.$executeRawUnsafe(`
     ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "avatarImage" TEXT;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "User" ALTER COLUMN "passwordHash" DROP NOT NULL;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "googleId" TEXT;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "email" TEXT;
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE UNIQUE INDEX IF NOT EXISTS "User_googleId_key" ON "User"("googleId");
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
   `);
 
   await prisma.$executeRawUnsafe(`

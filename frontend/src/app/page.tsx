@@ -22,13 +22,32 @@ export default function Home() {
   const reconnectRef = useRef<() => void>(() => {});
   const refreshUserRef = useRef<() => Promise<void>>(async () => {});
   const [inviteRoomCode, setInviteRoomCode] = useState<string | null>(null);
+  const [authUrlError, setAuthUrlError] = useState<string | null>(null);
 
   useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get("room");
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("room");
     if (code) setInviteRoomCode(code.trim().toUpperCase());
+
+    const authErr = params.get("auth_error");
+    if (authErr) {
+      const msg =
+        authErr === "cancelled"
+          ? "Google sign-in was cancelled."
+          : authErr === "invalid_state"
+          ? "Sign-in session expired. Please try again."
+          : authErr === "google_unavailable"
+          ? "Google sign-in is not configured on this server."
+          : "Google sign-in failed. Please try again.";
+      setAuthUrlError(msg);
+      params.delete("auth_error");
+      const nextQs = params.toString();
+      const nextUrl = nextQs ? `${window.location.pathname}?${nextQs}` : window.location.pathname;
+      window.history.replaceState({}, "", nextUrl);
+    }
   }, []);
 
-  const { user, authLoading, login, signup, logout, refreshUser, updateProfileState } = useAuth(() => {
+  const { user, googleEnabled, authLoading, login, signup, logout, refreshUser, updateProfileState } = useAuth(() => {
     reconnectRef.current();
   });
   refreshUserRef.current = refreshUser;
@@ -127,6 +146,8 @@ export default function Home() {
     return (
       <AuthModal
         inviteRoomCode={inviteRoomCode}
+        googleEnabled={googleEnabled}
+        initialError={authUrlError}
         onLogin={login}
         onSignup={signup}
       />
@@ -231,6 +252,7 @@ export default function Home() {
 
       {authModalOpen && (
         <AuthModal
+          googleEnabled={googleEnabled}
           onClose={() => setAuthModalOpen(false)}
           onLogin={login}
           onSignup={signup}
