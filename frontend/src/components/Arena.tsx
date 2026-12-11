@@ -206,6 +206,8 @@ export function Arena({
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteBlockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speedBonusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const eventBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const manualTapCaretRef = useRef<{ idx: number; until: number } | null>(null);
   const prevIsMyTurnRef = useRef<boolean>(false);
   const isCurrentlyTypingRef = useRef<boolean>(false);
   const lastEventTsRef = useRef<number | null>(null);
@@ -292,6 +294,7 @@ export function Arena({
       if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
       if (pasteBlockedTimerRef.current) clearTimeout(pasteBlockedTimerRef.current);
       if (speedBonusTimerRef.current) clearTimeout(speedBonusTimerRef.current);
+      if (eventBannerTimerRef.current) clearTimeout(eventBannerTimerRef.current);
     };
   }, []);
 
@@ -462,8 +465,11 @@ export function Arena({
         stopTypingSignal();
       }
       setEventBanner(ev.message);
-      const timer = setTimeout(() => setEventBanner(null), 4000);
-      return () => clearTimeout(timer);
+      if (eventBannerTimerRef.current) clearTimeout(eventBannerTimerRef.current);
+      eventBannerTimerRef.current = setTimeout(() => {
+        setEventBanner(null);
+        eventBannerTimerRef.current = null;
+      }, 2800);
     }
   }, [roomState.lastEvent, stopTypingSignal]);
 
@@ -478,10 +484,10 @@ export function Arena({
     return () => cancelAnimationFrame(raf);
   }, [roomState.wordChain.length, anyOpponentTyping, firstTypingDraftValue, scrollChatToBottom]);
 
-  // Keep visible text scrolled so caret remains visible on long words
+  // Keep visible text scrolled while typing at the end (don't yank scroll when editing mid-word)
   useEffect(() => {
     const el = visibleTextRef.current;
-    if (el) {
+    if (el && caretPos >= wordInput.length) {
       el.scrollLeft = el.scrollWidth;
     }
   }, [wordInput, caretPos]);
@@ -645,8 +651,59 @@ export function Arena({
   }, []);
 
   const syncCaretFromInput = (el: HTMLInputElement) => {
+    const guard = manualTapCaretRef.current;
+    if (guard && Date.now() < guard.until) {
+      if (el.selectionStart !== guard.idx || el.selectionEnd !== guard.idx) {
+        try {
+          el.setSelectionRange(guard.idx, guard.idx);
+        } catch {
+          // Ignore selection errors
+        }
+      }
+      return;
+    }
     const pos = el.selectionStart ?? wordInput.length;
     setCaretPos(Math.min(wordInput.length, pos));
+  };
+
+  const placeCaretFromTap = (clientX: number) => {
+    const input = inputRef.current;
+    const textWrap = visibleTextRef.current;
+    if (!input) return;
+
+    let targetIdx = wordInput.length;
+    if (textWrap && wordInput.length > 0) {
+      const charNodes = textWrap.querySelectorAll<HTMLElement>("[data-char-idx]");
+      if (charNodes.length > 0) {
+        targetIdx = charNodes.length;
+        for (let i = 0; i < charNodes.length; i++) {
+          const rect = charNodes[i]!.getBoundingClientRect();
+          const midpoint = rect.left + rect.width / 2;
+          if (clientX < midpoint) {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+    }
+
+    manualTapCaretRef.current = { idx: targetIdx, until: Date.now() + 180 };
+    setCaretPos(targetIdx);
+    try {
+      input.setSelectionRange(targetIdx, targetIdx);
+    } catch {
+      // Ignore selection errors
+    }
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      try {
+        el.setSelectionRange(targetIdx, targetIdx);
+      } catch {
+        // Ignore selection errors
+      }
+      setCaretPos(targetIdx);
+    });
   };
 
   const maxTurnTime = roomState.turnDurationSeconds || 11;
@@ -726,7 +783,11 @@ export function Arena({
           notifyPasteBlocked();
         }
       }}
-      className="arena-grid-bg fixed inset-x-0 flex w-full flex-col select-none overflow-hidden"
+      className={`arena-grid-bg fixed inset-x-0 flex w-full flex-col select-none overflow-hidden ${
+        roomState.status === "active" && matchTimeLeft <= 10
+          ? "ring-2 ring-inset ring-rose-500/40"
+          : ""
+      }`}
       style={{
         top: `${viewportTop}px`,
         height: viewportHeight ? `${viewportHeight}px` : "100dvh",
@@ -1072,31 +1133,34 @@ export function Arena({
         </div>
       </div>
 
-      {/* 2. ROOMY DARK ARCADE WORD STREAM + FLOATING SPECTATOR CHEERS */}
+      {/* 2. ROOMY DARK ARCADE WORD STREAM + FLOATING OVERLAYS */}
       <div className="relative flex flex-1 min-h-0 flex-col">
+        {/* Non-blocking Floating Status Banners (never cover scrolled words or get stuck) */}
+        {(eventBanner || speedBonusBanner || !isConnected) && (
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">
+            {!isConnected && (
+              <div className="max-w-xs rounded-full bg-rose-600/95 px-3 py-1 text-center text-[11px] font-bold text-white shadow-lg backdrop-blur-md animate-pulse">
+                🔄 Connection lost — reconnecting...
+              </div>
+            )}
+            {eventBanner && (
+              <div className="max-w-xs rounded-full border border-amber-300/40 bg-amber-500/95 px-3.5 py-1 text-center text-[11px] font-bold text-black shadow-lg backdrop-blur-md animate-pop-in">
+                {eventBanner}
+              </div>
+            )}
+            {speedBonusBanner && (
+              <div className="max-w-xs rounded-full border border-[#7BFFC8]/50 bg-[#2EE59D]/95 px-3.5 py-1 text-center text-[11px] font-black text-[#04140D] shadow-lg backdrop-blur-md animate-pop-in">
+                {speedBonusBanner}
+              </div>
+            )}
+          </div>
+        )}
+
         <main
           ref={chatContainerRef}
           className="relative flex-1 overflow-y-auto overscroll-contain px-2.5 py-3"
         >
           <div className="mx-auto flex w-full max-w-2xl flex-col space-y-2.5">
-        {!isConnected && (
-          <div className="sticky top-0 z-20 mx-auto max-w-xs rounded-full bg-rose-600 px-3 py-1 text-center text-[11px] font-bold text-white shadow-md animate-pulse">
-            🔄 Connection lost — reconnecting...
-          </div>
-        )}
-
-        {eventBanner && (
-          <div className="sticky top-0 z-10 mx-auto max-w-xs rounded-full bg-amber-500 px-3 py-1 text-center text-[11px] font-bold text-black shadow-md">
-            {eventBanner}
-          </div>
-        )}
-
-        {speedBonusBanner && (
-          <div className="sticky top-1 z-20 mx-auto max-w-xs rounded-full bg-emerald-500 px-3 py-1 text-center text-[11px] font-black text-black shadow-md animate-pop-in">
-            {speedBonusBanner}
-          </div>
-        )}
-
         {drawNeedsMyResponse && (
           <div className="sticky top-1 z-20 mx-auto max-w-xs rounded-2xl border border-amber-400/50 bg-neutral-900/95 p-2.5 text-center text-white shadow-xl backdrop-blur-xs animate-pop-in">
             <p className="text-xs font-bold text-amber-300">
@@ -1172,13 +1236,13 @@ export function Arena({
                       <ChainedWordText word={entry.word} isRight />
                       <span
                         className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                          entry.speedBonus
+                          entry.speedBonus || entry.word.length >= 8
                             ? "bg-amber-300/20 text-amber-200 ring-1 ring-amber-300/40"
                             : "bg-black/20 text-sky-100/90"
                         }`}
                       >
                         +{entry.score}
-                        {entry.speedBonus ? "⚡" : ""}
+                        {entry.speedBonus ? "⚡" : entry.word.length >= 6 ? "★" : ""}
                       </span>
                     </button>
                   </div>
@@ -1229,13 +1293,13 @@ export function Arena({
                     <ChainedWordText word={entry.word} />
                     <span
                       className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                        entry.speedBonus
+                        entry.speedBonus || entry.word.length >= 8
                           ? "bg-amber-300/20 text-amber-200 ring-1 ring-amber-300/40"
                           : "bg-black/25 text-white/85"
                       }`}
                     >
                       +{entry.score}
-                      {entry.speedBonus ? "⚡" : ""}
+                      {entry.speedBonus ? "⚡" : entry.word.length >= 6 ? "★" : ""}
                     </span>
                   </button>
                 </div>
@@ -1501,9 +1565,10 @@ export function Arena({
         <div className="mx-auto flex w-full max-w-2xl items-center gap-2">
           {/* Tactile Scrabble Tile Badge for Starting Letter */}
           <WordTile
+            key={`${requiredLetter || "any"}-${isMyTurn ? "on" : "off"}`}
             ch={requiredLetter || "★"}
             lit={isMyTurn && roomState.status === "active"}
-            className={`!h-10 !w-9 shrink-0 !text-[19px] transition-opacity ${
+            className={`!h-10 !w-9 shrink-0 !text-[19px] animate-tile-snap transition-opacity ${
               isMyTurn && roomState.status === "active" ? "opacity-100" : "opacity-65"
             }`}
           />
@@ -1526,9 +1591,10 @@ export function Arena({
 
           {/* Visible Dark-Obsidian text layer + transparent input overlay (disables keyboard word predictions cleanly) */}
           <div
-            onClick={() => {
+            onClick={(e) => {
               unlockAudio();
               inputRef.current?.focus();
+              placeCaretFromTap(e.clientX);
             }}
             className={`relative flex flex-1 items-center rounded-xl px-3.5 py-1.5 min-h-[42px] cursor-text overflow-hidden transition-all ${
               isMyTurn && roomState.status === "active"
@@ -1541,12 +1607,18 @@ export function Arena({
               className="pointer-events-none flex items-center w-full overflow-x-auto whitespace-nowrap text-base font-bold select-none"
             >
               {wordInput ? (
-                <span className="flex items-center font-mono tracking-wide text-white">
-                  <span>{wordInput.slice(0, caretPos)}</span>
-                  {isFocused && (
-                    <span className="inline-block w-[2px] h-5 bg-[#2EE59D] animate-pulse" />
+                <span className="inline-flex items-center font-mono tracking-wide text-white">
+                  {Array.from(wordInput).map((ch, idx) => (
+                    <span key={idx} className="inline-flex items-center">
+                      {isFocused && caretPos === idx && (
+                        <span className="-mx-[1px] inline-block h-5 w-[2px] bg-[#2EE59D] animate-pulse" />
+                      )}
+                      <span data-char-idx={idx}>{ch}</span>
+                    </span>
+                  ))}
+                  {isFocused && caretPos >= wordInput.length && (
+                    <span className="inline-block h-5 w-[2px] bg-[#2EE59D] animate-pulse" />
                   )}
-                  <span>{wordInput.slice(caretPos)}</span>
                 </span>
               ) : (
                 <span
@@ -1605,9 +1677,23 @@ export function Arena({
               onDrop={(e) => e.preventDefault()}
               onContextMenu={(e) => e.preventDefault()}
               onSelect={(e) => syncCaretFromInput(e.currentTarget)}
-              onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
-              onClick={(e) => syncCaretFromInput(e.currentTarget)}
+              onKeyUp={(e) => {
+                manualTapCaretRef.current = null;
+                syncCaretFromInput(e.currentTarget);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                unlockAudio();
+                placeCaretFromTap(e.clientX);
+              }}
+              onTouchEnd={(e) => {
+                const touch = e.changedTouches?.[0];
+                if (touch) {
+                  placeCaretFromTap(touch.clientX);
+                }
+              }}
               onKeyDown={(e) => {
+                manualTapCaretRef.current = null;
                 const keyLower = e.key.toLowerCase();
                 if ((e.ctrlKey || e.metaKey) && (keyLower === "v" || keyLower === "c" || keyLower === "x")) {
                   e.preventDefault();
@@ -1636,12 +1722,13 @@ export function Arena({
               data-form-type="other"
               aria-label={inputPlaceholder}
               style={{
+                caretColor: "transparent",
                 WebkitTextFillColor: "transparent",
                 WebkitUserSelect: "none",
                 userSelect: "none",
                 WebkitTouchCallout: "none",
               }}
-              className="absolute inset-0 h-full w-full bg-transparent text-transparent caret-transparent text-base focus:outline-none cursor-text select-none"
+              className="absolute inset-0 h-full w-full bg-transparent px-3.5 font-mono text-base font-bold tracking-wide text-transparent caret-transparent focus:outline-none cursor-text select-none"
             />
           </div>
 
