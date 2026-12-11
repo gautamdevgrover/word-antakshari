@@ -9,11 +9,14 @@
 body { margin: 0; background: #070B0A; color: #ffffff; font-family: var(--font-sans); }
 * { box-sizing: border-box; }
 
-/* Subtle honeycomb hexagon tile background */
-.honeycomb-bg {
-  background-color: #fafafc;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='83.14' viewBox='0 0 48 83.14'%3E%3Cg fill='none' stroke='%23d1d5db' stroke-width='1.5' stroke-opacity='0.6'%3E%3Cpath d='M0 41.57L24 27.71L48 41.57L48 69.29L24 83.14L0 69.29Z'/%3E%3Cpath d='M0 0L24 13.86L48 0'/%3E%3Cpath d='M24 27.71V13.86'/%3E%3Cpath d='M0 69.29L0 83.14'/%3E%3Cpath d='M48 69.29L48 83.14'/%3E%3C/g%3E%3C/svg%3E");
-  background-size: 48px 83.14px;
+/* Dark Obsidian arcade honeycomb background matching Lobby aesthetic */
+.arena-grid-bg {
+  background-color: #070B0A;
+  background-image:
+    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(46, 229, 157, 0.08), transparent 65%),
+    radial-gradient(ellipse 75% 40% at 50% 100%, rgba(56, 189, 248, 0.06), transparent 65%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='83.14' viewBox='0 0 48 83.14'%3E%3Cg fill='none' stroke='%232EE59D' stroke-width='1' stroke-opacity='0.065'%3E%3Cpath d='M0 41.57L24 27.71L48 41.57L48 69.29L24 83.14L0 69.29Z'/%3E%3Cpath d='M0 0L24 13.86L48 0'/%3E%3Cpath d='M24 27.71V13.86'/%3E%3Cpath d='M0 69.29L0 83.14'/%3E%3Cpath d='M48 69.29L48 83.14'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: auto, auto, 48px 83.14px;
 }
 
 @keyframes shake {

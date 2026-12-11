@@ -93,14 +93,18 @@ export function GameOverModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       {isWinner && <ConfettiBurst />}
 
-      <div className="relative z-10 w-full max-w-sm rounded-3xl border border-white/15 bg-neutral-900 p-5 text-center text-white shadow-2xl max-h-[92dvh] overflow-y-auto">
-        <div className="text-5xl">
+      <div className="relative z-10 w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-[#0D1513]/95 p-5 text-center text-white shadow-2xl backdrop-blur-2xl max-h-[92dvh] overflow-y-auto animate-pop-in">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 left-1/2 h-36 w-64 -translate-x-1/2 rounded-full bg-[#2EE59D]/15 blur-2xl"
+        />
+        <div className="relative text-5xl">
           {isTie ? "🤝" : isSpectator ? "🏁" : isWinner ? "🏆" : isCheatForfeit ? "🚫" : "😔"}
         </div>
-        <h2 className="mt-2.5 text-2xl font-black">
+        <h2 className="relative mt-2.5 text-2xl font-black tracking-tight">
           {isAgreedDraw
             ? "Draw Agreed!"
             : isTie
@@ -117,7 +121,7 @@ export function GameOverModal({
             ? "You Won!"
             : `${winnerPlayer?.name || "Opponent"} Won!`}
         </h2>
-        <p className="mt-1 text-xs font-semibold text-amber-400">
+        <p className="relative mt-1 text-xs font-semibold text-amber-300">
           {isAgreedDraw
             ? isMultiPlayer
               ? `All players agreed to a draw!`
@@ -156,10 +160,10 @@ export function GameOverModal({
                   key={p.id}
                   className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 ${
                     pIsWinner
-                      ? "border-amber-400/70 bg-amber-400/10"
+                      ? "border-amber-400/65 bg-amber-400/10 shadow-[0_0_18px_rgba(251,191,36,0.12)]"
                       : pIsMe
-                      ? "border-sky-400/40 bg-sky-500/10"
-                      : "border-white/10 bg-black/40"
+                      ? "border-sky-400/45 bg-sky-500/10"
+                      : "border-white/10 bg-black/35"
                   } ${p.forfeited ? "opacity-55" : ""}`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -176,7 +180,7 @@ export function GameOverModal({
                         {p.name}
                         {pIsMe ? " (You)" : ""}
                       </p>
-                      <p className="text-[10px] text-neutral-400">
+                      <p className="text-[10px] text-white/50">
                         {pWords} {pWords === 1 ? "word" : "words"}
                         {p.forfeited
                           ? (p.tabStrikes || 0) >= 2
@@ -188,7 +192,7 @@ export function GameOverModal({
                   </div>
                   <div className="shrink-0 text-right">
                     <span className="font-mono text-lg font-black text-white">{p.score}</span>
-                    <span className="ml-1 text-[10px] text-neutral-400">pts</span>
+                    <span className="ml-1 text-[10px] text-white/50">pts</span>
                   </div>
                 </div>
               );
@@ -200,8 +204,8 @@ export function GameOverModal({
             <div
               className={`rounded-2xl p-3 border ${
                 winnerPlayer?.id === leftPlayer.id
-                  ? "border-amber-400/70 bg-sky-500/15"
-                  : "border-white/10 bg-black/40"
+                  ? "border-amber-400/65 bg-sky-500/15 shadow-[0_0_18px_rgba(251,191,36,0.1)]"
+                  : "border-white/10 bg-black/35"
               }`}
             >
               <div className="flex items-center justify-center gap-1.5 min-w-0">
@@ -213,7 +217,7 @@ export function GameOverModal({
                   size="xs"
                   className="!h-6 !w-6 !text-[10px]"
                 />
-                <span className="truncate text-xs font-bold text-sky-400">
+                <span className="truncate text-xs font-bold text-sky-300">
                   {leftPlayer.name}
                   {currentPlayerId === leftPlayer.id ? " (You)" : ""}
                 </span>
@@ -225,12 +229,12 @@ export function GameOverModal({
               )}
               <div className="mt-2">
                 <p className="font-mono text-3xl font-black text-white">{myScore}</p>
-                <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
+                <p className="text-[10px] font-bold tracking-wider text-white/45 uppercase">
                   Points
                 </p>
               </div>
               <div className="mt-2 border-t border-white/10 pt-1.5">
-                <p className="text-[11px] font-semibold text-neutral-400">
+                <p className="text-[11px] font-semibold text-white/55">
                   {myWordsCount} {myWordsCount === 1 ? "word" : "words"}
                 </p>
               </div>
@@ -240,8 +244,8 @@ export function GameOverModal({
             <div
               className={`rounded-2xl p-3 border ${
                 winnerPlayer?.id === rightPlayer?.id
-                  ? "border-amber-400/70 bg-emerald-500/15"
-                  : "border-white/10 bg-black/40"
+                  ? "border-amber-400/65 bg-emerald-500/15 shadow-[0_0_18px_rgba(251,191,36,0.1)]"
+                  : "border-white/10 bg-black/35"
               }`}
             >
               <div className="flex items-center justify-center gap-1.5 min-w-0">
@@ -255,7 +259,7 @@ export function GameOverModal({
                     className="!h-6 !w-6 !text-[10px]"
                   />
                 )}
-                <span className="truncate text-xs font-bold text-emerald-400">
+                <span className="truncate text-xs font-bold text-[#7BFFC8]">
                   {rightPlayer?.name || "Opponent"}
                 </span>
               </div>
@@ -266,12 +270,12 @@ export function GameOverModal({
               )}
               <div className="mt-2">
                 <p className="font-mono text-3xl font-black text-white">{oppScore}</p>
-                <p className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
+                <p className="text-[10px] font-bold tracking-wider text-white/45 uppercase">
                   Points
                 </p>
               </div>
               <div className="mt-2 border-t border-white/10 pt-1.5">
-                <p className="text-[11px] font-semibold text-neutral-400">
+                <p className="text-[11px] font-semibold text-white/55">
                   {oppWordsCount} {oppWordsCount === 1 ? "word" : "words"}
                 </p>
               </div>
@@ -281,18 +285,18 @@ export function GameOverModal({
 
         {/* Match Highlights */}
         <div className="mb-4 space-y-2 rounded-2xl border border-white/10 bg-black/40 p-3 text-left text-xs">
-          <div className="flex items-center justify-between text-neutral-300 pb-1.5 border-b border-white/10">
+          <div className="flex items-center justify-between text-white/75 pb-1.5 border-b border-white/10">
             <span>
-              Match: <strong>{minutes} min</strong>
+              Match: <strong className="text-white">{minutes} min</strong>
             </span>
             <span>
-              Total Words: <strong>{roomState.wordChain.length}</strong>
+              Total Words: <strong className="font-mono text-[#7BFFC8]">{roomState.wordChain.length}</strong>
             </span>
           </div>
 
           {longestWord && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-neutral-400">📏 Longest Word</span>
+              <span className="text-white/50">📏 Longest Word</span>
               <span className="truncate font-bold text-sky-300">
                 {longestWord.word.toUpperCase()} ({longestWord.word.length}) •{" "}
                 {longestWord.playerId === currentPlayerId ? "You" : longestWord.playerName}
@@ -302,7 +306,7 @@ export function GameOverModal({
 
           {highestScoringWord && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-neutral-400">🔥 Top Scorer</span>
+              <span className="text-white/50">🔥 Top Scorer</span>
               <span className="truncate font-bold text-amber-300">
                 {highestScoringWord.word.toUpperCase()} (+{highestScoringWord.score} pts) •{" "}
                 {highestScoringWord.playerId === currentPlayerId
@@ -320,11 +324,11 @@ export function GameOverModal({
               <button
                 onClick={onLeaveRoom}
                 type="button"
-                className="w-full rounded-2xl bg-[#2EE59D] py-3.5 text-base font-black text-[#04140D] shadow-lg transition active:scale-95 hover:bg-[#5CF5B8]"
+                className="w-full rounded-2xl bg-gradient-to-b from-[#5CF5B8] to-[#22CF8B] py-3.5 text-base font-black text-[#04140D] shadow-[0_4px_0_#128457] transition active:translate-y-[1px] active:scale-[0.99] hover:brightness-105"
               >
                 Back to Lobby
               </button>
-              <p className="text-[11px] font-medium text-neutral-400">
+              <p className="text-[11px] font-medium text-white/50">
                 Stay here if players rematch — next match will stream live automatically.
               </p>
             </>
@@ -333,14 +337,14 @@ export function GameOverModal({
               <button
                 onClick={onRematch}
                 type="button"
-                className="w-full rounded-2xl bg-[#0ea5e9] py-3.5 text-base font-black text-white shadow-lg transition active:scale-95 hover:bg-[#0284c7]"
+                className="w-full rounded-2xl bg-gradient-to-b from-[#5CF5B8] to-[#22CF8B] py-3.5 text-base font-black text-[#04140D] shadow-[0_4px_0_#128457] transition active:translate-y-[1px] active:scale-[0.99] hover:brightness-105"
               >
                 Play Rematch ({minutes} Min) 🔄
               </button>
               <button
                 onClick={onLeaveRoom}
                 type="button"
-                className="w-full rounded-xl py-2 text-xs font-semibold text-neutral-400 hover:text-white"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 text-xs font-bold text-white/70 transition hover:bg-white/[0.08] hover:text-white"
               >
                 Back to Lobby
               </button>
