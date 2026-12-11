@@ -30,6 +30,11 @@ interface LobbyProps {
   authUser: PublicUserProfile | null;
   pendingFriendRequests?: number;
   liveMatches?: LiveMatchSummary[];
+  quickMatchSearching?: boolean;
+  quickMatchQueuedAt?: number | null;
+  quickMatchWaitingCount?: number;
+  onJoinQuickMatch?: (playerName: string) => void;
+  onCancelQuickMatch?: () => void;
   onCreateRoom: (
     playerName: string,
     matchDurationSeconds: MatchDurationSeconds,
@@ -165,6 +170,11 @@ export function Lobby({
   authUser,
   pendingFriendRequests = 0,
   liveMatches = [],
+  quickMatchSearching = false,
+  quickMatchQueuedAt = null,
+  quickMatchWaitingCount = 0,
+  onJoinQuickMatch,
+  onCancelQuickMatch,
   onCreateRoom,
   onCreateBotRoom,
   onUpdateDuration,
@@ -185,7 +195,8 @@ export function Lobby({
   const [matchDuration, setMatchDuration] = useState<MatchDurationSeconds>(300);
   const [maxPlayers, setMaxPlayers] = useState<MaxPlayersOption>(2);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("medium");
-  const [mode, setMode] = useState<"solo" | "create" | "join">("solo");
+  const [mode, setMode] = useState<"quick" | "solo" | "create" | "join">("quick");
+  const [searchElapsedSec, setSearchElapsedSec] = useState(0);
   const [joinError, setJoinError] = useState("");
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -204,6 +215,18 @@ export function Lobby({
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!quickMatchSearching) {
+      setSearchElapsedSec(0);
+      return;
+    }
+    const start = quickMatchQueuedAt || Date.now();
+    const tick = () => setSearchElapsedSec(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [quickMatchSearching, quickMatchQueuedAt]);
 
   // Keep live match scores, word counts & timers fresh while browsing the Lobby
   useEffect(() => {
@@ -534,10 +557,11 @@ export function Lobby({
   }
 
   // Home Lobby Screen
-  const TABS: { id: "solo" | "create" | "join"; label: string }[] = [
-    { id: "solo", label: "Solo vs Bot 🤖" },
-    { id: "create", label: "Create Room" },
-    { id: "join", label: "Join Room" },
+  const TABS: { id: "quick" | "solo" | "create" | "join"; label: string }[] = [
+    { id: "quick", label: quickMatchWaitingCount > 0 ? "Quick ⚡•" : "Quick ⚡" },
+    { id: "solo", label: "Solo 🤖" },
+    { id: "create", label: "Create" },
+    { id: "join", label: "Join" },
   ];
 
   return (
@@ -646,7 +670,7 @@ export function Lobby({
             <div
               role="tablist"
               aria-label="Game mode"
-              className="grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/40 p-1"
+              className="grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-black/40 p-1"
             >
               {TABS.map((t) => (
                 <button
@@ -657,11 +681,14 @@ export function Lobby({
                   aria-controls="mode-panel"
                   type="button"
                   onClick={() => {
+                    if (quickMatchSearching && t.id !== "quick") {
+                      onCancelQuickMatch?.();
+                    }
                     setMode(t.id);
                     setJoinError("");
                   }}
                   className={cx(
-                    "h-10 whitespace-nowrap rounded-xl text-[12.5px] font-bold transition",
+                    "relative h-10 whitespace-nowrap rounded-xl text-[12px] font-bold transition",
                     mode === t.id
                       ? "bg-white/[0.11] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
                       : "text-white/50 hover:text-white",
@@ -679,6 +706,106 @@ export function Lobby({
               aria-labelledby={`tab-${mode}`}
               className={cx(GLASS_CARD, "mt-3 flex min-h-[268px] flex-col p-4 pb-5")}
             >
+              {mode === "quick" && (
+                <div
+                  key="panel-quick"
+                  className="flex flex-1 flex-col justify-between animate-tile-snap"
+                >
+                  {quickMatchSearching ? (
+                    <div className="flex flex-1 flex-col items-center justify-center py-2 text-center">
+                      <div className="relative flex h-16 w-16 items-center justify-center">
+                        <span className="absolute inset-0 rounded-2xl bg-[#2EE59D]/30 animate-ping" />
+                        <WordTile ch="⚡" lit className="relative !h-14 !w-14 !text-2xl" />
+                      </div>
+                      <h3 className="mt-3 text-base font-extrabold text-white">
+                        Finding an online opponent…
+                      </h3>
+                      <p className="mt-1 font-mono text-xs font-bold text-[#7BFFC8]">
+                        00:{String(searchElapsedSec % 60).padStart(2, "0")} • 1v1 • 3m • 11s/turn
+                      </p>
+
+                      {searchElapsedSec >= 8 && (
+                        <div className="mt-3 w-full rounded-2xl border border-amber-300/25 bg-amber-300/[0.08] p-2.5 text-center animate-pop-in">
+                          <p className="text-[11px] font-medium text-amber-100/90">
+                            No opponent queued right now — want to play a Bot instead?
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              unlockAudio();
+                              onCancelQuickMatch?.();
+                              onCreateBotRoom(resolvedPlayerName, 180, botDifficulty);
+                            }}
+                            className="mt-2 w-full rounded-xl bg-amber-400 py-2 text-xs font-black text-black transition active:scale-95 hover:bg-amber-300"
+                          >
+                            Play vs Bot instead 🤖
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="mt-4 w-full">
+                        <TactileButton
+                          variant="ghost"
+                          onClick={() => onCancelQuickMatch?.()}
+                        >
+                          Cancel Search
+                        </TactileButton>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-3.5 text-center">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#2EE59D]/35 bg-[#2EE59D]/15 text-2xl shadow-[0_0_24px_rgba(46,229,157,0.2)]">
+                          ⚡
+                        </div>
+                        <div>
+                          <h3 className="text-base font-extrabold text-white">
+                            Random 1v1 Quick Match
+                          </h3>
+                          <p className="mt-1 text-xs text-white/60">
+                            Pair up in seconds with any online player — no room code needed!
+                          </p>
+                        </div>
+
+                        {quickMatchWaitingCount > 0 ? (
+                          <div className="flex items-center justify-center gap-2 rounded-xl border border-[#2EE59D]/40 bg-[#2EE59D]/15 px-3 py-2 text-xs font-bold text-[#7BFFC8] animate-pulse">
+                            <span className="h-2 w-2 rounded-full bg-[#2EE59D]" />
+                            <span>
+                              {quickMatchWaitingCount}{" "}
+                              {quickMatchWaitingCount === 1 ? "player waiting" : "players waiting"} — tap to match!
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-semibold text-white/70">
+                            <span className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1">
+                              ⏱ 3 Min
+                            </span>
+                            <span className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1">
+                              ⚡ 11s Turn
+                            </span>
+                            <span className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1">
+                              🚀 +4 Speed Bonus
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <TactileButton
+                        disabled={!isConnected}
+                        onClick={() => {
+                          unlockAudio();
+                          onJoinQuickMatch?.(resolvedPlayerName);
+                        }}
+                        className="mt-4"
+                      >
+                        <span>⚡</span>
+                        <span>Find 1v1 Match</span>
+                      </TactileButton>
+                    </>
+                  )}
+                </div>
+              )}
+
               {mode === "solo" && (
                 <form
                   key="panel-solo"

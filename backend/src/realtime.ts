@@ -21,6 +21,7 @@ import { prisma } from "./lib/services.js";
 import {
   createRoom,
   createBotRoom,
+  createQuickMatchRoom,
   addBotToRoom,
   removeBotFromRoom,
   updateMatchDuration,
@@ -89,6 +90,47 @@ export function attachRealtime(server: HttpServer) {
   const lastBroadcastStatusByRoom = new Map<string, RoomState["status"]>();
   const lastSeenWriteByUser = new Map<string, number>();
 
+  interface QuickMatchEntry {
+    socketId: string;
+    userId: string;
+    playerName: string;
+    authUser: RoomAuthUser;
+    joinedAt: number;
+  }
+  const quickMatchQueue: QuickMatchEntry[] = [];
+
+  const pruneQuickMatchQueue = () => {
+    for (let i = quickMatchQueue.length - 1; i >= 0; i--) {
+      if (!io.sockets.sockets.has(quickMatchQueue[i]!.socketId)) {
+        quickMatchQueue.splice(i, 1);
+      }
+    }
+  };
+
+  const emitQuickMatchCount = (targetSocket?: Socket) => {
+    pruneQuickMatchQueue();
+    const payload = { count: quickMatchQueue.length };
+    if (targetSocket) {
+      targetSocket.emit("quickmatch:queue-count", payload);
+    } else {
+      io.emit("quickmatch:queue-count", payload);
+    }
+  };
+
+  const removeFromQuickMatchQueue = (socketId: string, broadcast = true): boolean => {
+    const before = quickMatchQueue.length;
+    for (let i = quickMatchQueue.length - 1; i >= 0; i--) {
+      if (quickMatchQueue[i]!.socketId === socketId) {
+        quickMatchQueue.splice(i, 1);
+      }
+    }
+    const changed = quickMatchQueue.length !== before;
+    if (changed && broadcast) {
+      emitQuickMatchCount();
+    }
+    return changed;
+  };
+
   const touchUserLastSeen = (userId: string, force = false) => {
     const now = Date.now();
     const prev = lastSeenWriteByUser.get(userId) || 0;
@@ -147,6 +189,7 @@ export function attachRealtime(server: HttpServer) {
         next();
       });
       void emitLiveRoomsList(socket);
+      emitQuickMatchCount(socket);
     }
 
     const leaveSpectating = async () => {
@@ -232,6 +275,7 @@ export function attachRealtime(server: HttpServer) {
             return;
           }
           const freshAuthUser = await resolveFreshRoomAuthUser();
+          removeFromQuickMatchQueue(socket.id);
           await leaveSpectating();
           const { room, player, reconnectToken } = await createRoom(
             playerName,
@@ -271,6 +315,7 @@ export function attachRealtime(server: HttpServer) {
             return;
           }
           const freshAuthUser = await resolveFreshRoomAuthUser();
+          removeFromQuickMatchQueue(socket.id);
           await leaveSpectating();
           const { room, player, reconnectToken } = await createBotRoom(
             playerName,
@@ -360,6 +405,7 @@ export function attachRealtime(server: HttpServer) {
             return;
           }
           const freshAuthUser = await resolveFreshRoomAuthUser();
+          removeFromQuickMatchQueue(socket.id);
           await leaveSpectating();
           const { room, player, reconnectToken } = await joinRoom(
             roomCode,
@@ -472,6 +518,7 @@ export function attachRealtime(server: HttpServer) {
         }
 
         const freshUser = (await resolveFreshRoomAuthUser()) || authUser;
+        removeFromQuickMatchQueue(socket.id);
         await leaveSpectating();
         socket.join(room.roomCode);
         addSpectator(room.roomCode, socket.id, {
@@ -536,6 +583,110 @@ export function attachRealtime(server: HttpServer) {
         }
       }
     );
+
+    socket.on("quickmatch:join", async ({ playerName }: { playerName?: string } = {}) => {
+      try {
+        if (!authUser) {
+          socket.emit("game:error", {
+            message: "Please sign in or create an account to play.",
+          });
+          return;
+        }
+
+        const freshUser = (await resolveFreshRoomAuthUser()) || authUser;
+        await leaveSpectating();
+
+        // Remove any stale or duplicate entry for this socket or user before matching
+        for (let i = quickMatchQueue.length - 1; i >= 0; i--) {
+          const entry = quickMatchQueue[i]!;
+          if (
+            entry.socketId === socket.id ||
+            entry.userId === freshUser.id ||
+            !io.sockets.sockets.has(entry.socketId)
+          ) {
+            quickMatchQueue.splice(i, 1);
+          }
+        }
+
+        const opponentIndex = quickMatchQueue.findIndex(
+          (entry) => entry.userId !== freshUser.id && io.sockets.sockets.has(entry.socketId)
+        );
+
+        if (opponentIndex >= 0) {
+          const opponent = quickMatchQueue.splice(opponentIndex, 1)[0]!;
+          const opponentSocket = io.sockets.sockets.get(opponent.socketId);
+          if (opponentSocket) {
+            const cleanName =
+              typeof playerName === "string" && playerName.trim()
+                ? playerName.trim()
+                : freshUser.displayName;
+
+            const { room, player1, token1, player2, token2 } = await createQuickMatchRoom(
+              {
+                playerName: opponent.playerName,
+                socketId: opponent.socketId,
+                authUser: opponent.authUser,
+              },
+              {
+                playerName: cleanName,
+                socketId: socket.id,
+                authUser: freshUser,
+              },
+              broadcastRoom,
+              180
+            );
+
+            opponentSocket.join(room.roomCode);
+            socket.join(room.roomCode);
+            setSocketRoom(opponent.socketId, room.roomCode);
+            setSocketRoom(socket.id, room.roomCode);
+
+            const decorated = withSpectatorCount(room);
+            opponentSocket.emit("room:joined", {
+              room: decorated,
+              player: player1,
+              reconnectToken: token1,
+            });
+            socket.emit("room:joined", {
+              room: decorated,
+              player: player2,
+              reconnectToken: token2,
+            });
+
+            broadcastRoom(room);
+            emitQuickMatchCount();
+            return;
+          }
+        }
+
+        const cleanName =
+          typeof playerName === "string" && playerName.trim()
+            ? playerName.trim()
+            : freshUser.displayName;
+        const queuedAt = Date.now();
+        quickMatchQueue.push({
+          socketId: socket.id,
+          userId: freshUser.id,
+          playerName: cleanName,
+          authUser: freshUser,
+          joinedAt: queuedAt,
+        });
+
+        socket.emit("quickmatch:queued", {
+          queuedAt,
+          queueSize: quickMatchQueue.length,
+        });
+        emitQuickMatchCount();
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Could not join Quick Match.";
+        socket.emit("game:error", { message });
+      }
+    });
+
+    socket.on("quickmatch:cancel", () => {
+      removeFromQuickMatchQueue(socket.id);
+      socket.emit("quickmatch:cancelled");
+    });
 
     socket.on("game:start", async ({ roomCode }: { roomCode: string }) => {
       try {
@@ -785,6 +936,7 @@ export function attachRealtime(server: HttpServer) {
             lastSeenWriteByUser.delete(sessionUser.id);
           }
         }
+        removeFromQuickMatchQueue(socket.id);
         await leaveSpectating();
         const room = await handleDisconnect(socket.id);
         if (room) {

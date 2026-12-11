@@ -277,6 +277,90 @@ export async function createBotRoom(
   return { room, player: humanPlayer, reconnectToken };
 }
 
+export interface QuickMatchPlayerSeed {
+  playerName: string;
+  socketId: string;
+  authUser?: RoomAuthUser | null;
+}
+
+export async function createQuickMatchRoom(
+  firstSeed: QuickMatchPlayerSeed,
+  secondSeed: QuickMatchPlayerSeed,
+  onRoomUpdated: (room: RoomState) => void,
+  matchDurationSeconds = 180
+): Promise<{
+  room: RoomState;
+  player1: Player;
+  token1: string;
+  player2: Player;
+  token2: string;
+}> {
+  const roomCode = generateRoomCode();
+  const matchDuration = normalizeMatchDuration(matchDurationSeconds);
+
+  const buildPlayer = (seed: QuickMatchPlayerSeed, fallbackName: string, defaultColor: string) => ({
+    id: randomUUID(),
+    name: seed.playerName.trim() || seed.authUser?.displayName || fallbackName,
+    userId: seed.authUser?.id || null,
+    username: seed.authUser?.username || null,
+    avatarColor: seed.authUser?.avatarColor || defaultColor,
+    avatarEmoji: seed.authUser?.avatarEmoji ?? null,
+    avatarUrl: seed.authUser?.avatarUrl ?? null,
+    socketId: seed.socketId,
+    score: 0,
+    roundsWon: 0,
+    connected: true,
+    isBot: false,
+    forfeited: false,
+    tabStrikes: 0,
+  });
+
+  const player1: Player = buildPlayer(firstSeed, "Player 1", "emerald");
+  const player2: Player = buildPlayer(secondSeed, "Player 2", "sky");
+  const token1 = randomUUID();
+  const token2 = randomUUID();
+
+  const room: RoomState = {
+    roomCode,
+    hostId: player1.id,
+    status: "active",
+    maxPlayers: 2,
+    isSoloBot: false,
+    players: [player1, player2],
+    currentRound: 1,
+    totalRounds: 1,
+    targetWins: 1,
+    currentTurnPlayerId: null,
+    requiredLetter: null,
+    lastWord: null,
+    turnStartedAt: null,
+    turnExpiresAt: null,
+    matchDurationSeconds: matchDuration,
+    matchEndsAt: null,
+    readyPlayerIds: [],
+    turnDurationSeconds: DEFAULT_TURN_SECONDS,
+    roundHistory: [],
+    wordChain: [],
+    lastEvent: null,
+    drawOfferBy: null,
+    drawAcceptedBy: [],
+  };
+
+  clearAllRoomTimers(roomCode);
+  await clearUsedWords(roomCode);
+  startActiveClock(room, onRoomUpdated);
+
+  await saveRoomState(room);
+  await Promise.all([
+    associateSocket(firstSeed.socketId, roomCode, player1.id),
+    savePlayerReconnectToken(roomCode, player1.id, token1),
+    associateSocket(secondSeed.socketId, roomCode, player2.id),
+    savePlayerReconnectToken(roomCode, player2.id, token2),
+  ]);
+
+  return { room, player1, token1, player2, token2 };
+}
+
 export async function updateMaxPlayers(
   roomCode: string,
   socketId: string,

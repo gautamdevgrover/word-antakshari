@@ -58,6 +58,9 @@ export default function Home() {
     currentPlayer,
     isSpectating,
     liveMatches,
+    quickMatchSearching,
+    quickMatchQueuedAt,
+    quickMatchWaitingCount,
     errorMessage,
     rejectedReason,
     rejectedId,
@@ -74,6 +77,8 @@ export default function Home() {
     removeBotFromRoom,
     joinRoom,
     spectateRoom,
+    joinQuickMatch,
+    cancelQuickMatch,
     leaveSpectate,
     refreshLiveMatches,
     startGame,
@@ -198,6 +203,11 @@ export default function Home() {
           authUser={user}
           pendingFriendRequests={pendingFriendRequests}
           liveMatches={liveMatches}
+          quickMatchSearching={quickMatchSearching}
+          quickMatchQueuedAt={quickMatchQueuedAt}
+          quickMatchWaitingCount={quickMatchWaitingCount}
+          onJoinQuickMatch={joinQuickMatch}
+          onCancelQuickMatch={cancelQuickMatch}
           onCreateRoom={createRoom}
           onCreateBotRoom={createBotRoom}
           onUpdateDuration={updateMatchDuration}

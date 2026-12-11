@@ -106,6 +106,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const [currentPlayer, setCurrentPlayer] = useState<Player | null>(null);
   const [isSpectating, setIsSpectating] = useState(false);
   const [liveMatches, setLiveMatches] = useState<LiveMatchSummary[]>([]);
+  const [quickMatchSearching, setQuickMatchSearching] = useState(false);
+  const [quickMatchQueuedAt, setQuickMatchQueuedAt] = useState<number | null>(null);
+  const [quickMatchWaitingCount, setQuickMatchWaitingCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
   const [latestSpectatorCheer, setLatestSpectatorCheer] = useState<SpectatorCheerEvent | null>(null);
@@ -151,6 +154,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       setCurrentPlayer(null);
       setIsSpectating(false);
       setLiveMatches([]);
+      setQuickMatchSearching(false);
+      setQuickMatchQueuedAt(null);
+      setQuickMatchWaitingCount(0);
       setIncomingInvite(null);
       setLatestChatMessage(null);
       clearOpponentTyping();
@@ -235,6 +241,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
         autoRestoringSpectateRef.current = false;
         clearSpectateSession();
         setIsSpectating(false);
+        setQuickMatchSearching(false);
+        setQuickMatchQueuedAt(null);
         saveSession(room.roomCode, player.id, reconnectToken);
         setRoomState(room);
         setCurrentPlayer(player);
@@ -266,6 +274,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
         autoRestoringSpectateRef.current = false;
         clearSpectateSession();
         setIsSpectating(false);
+        setQuickMatchSearching(false);
+        setQuickMatchQueuedAt(null);
         saveSession(room.roomCode, player.id, reconnectToken ?? readSession()?.reconnectToken);
         setRoomState(room);
         setCurrentPlayer(player);
@@ -298,6 +308,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
         status: room.status,
       };
       setIsSpectating(true);
+      setQuickMatchSearching(false);
+      setQuickMatchQueuedAt(null);
       setCurrentPlayer(null);
       setRoomState(room);
       setIncomingInvite(null);
@@ -336,6 +348,20 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
 
     socket.on("rooms:live", ({ matches }: { matches: LiveMatchSummary[] }) => {
       setLiveMatches(Array.isArray(matches) ? matches : []);
+    });
+
+    socket.on("quickmatch:queued", ({ queuedAt }: { queuedAt?: number }) => {
+      setQuickMatchSearching(true);
+      setQuickMatchQueuedAt(typeof queuedAt === "number" ? queuedAt : Date.now());
+    });
+
+    socket.on("quickmatch:cancelled", () => {
+      setQuickMatchSearching(false);
+      setQuickMatchQueuedAt(null);
+    });
+
+    socket.on("quickmatch:queue-count", ({ count }: { count: number }) => {
+      setQuickMatchWaitingCount(typeof count === "number" ? Math.max(0, count) : 0);
     });
 
     socket.on("invite:received", (invite: RoomInvitePayload) => {
@@ -567,9 +593,27 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     const clean = roomCode.trim().toUpperCase();
     if (!clean) return;
     autoRestoringSpectateRef.current = false;
+    setQuickMatchSearching(false);
+    setQuickMatchQueuedAt(null);
     setErrorMessage(null);
     setRejectedEvent(null);
     socketRef.current.emit("room:spectate", { roomCode: clean });
+  }, []);
+
+  const joinQuickMatch = useCallback((playerName: string) => {
+    if (!socketRef.current) return;
+    clearSession();
+    clearSpectateSession();
+    setErrorMessage(null);
+    setRejectedEvent(null);
+    socketRef.current.emit("quickmatch:join", { playerName });
+  }, []);
+
+  const cancelQuickMatch = useCallback(() => {
+    setQuickMatchSearching(false);
+    setQuickMatchQueuedAt(null);
+    if (!socketRef.current) return;
+    socketRef.current.emit("quickmatch:cancel");
   }, []);
 
   const leaveSpectate = useCallback(() => {
@@ -743,6 +787,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     currentPlayer,
     isSpectating,
     liveMatches,
+    quickMatchSearching,
+    quickMatchQueuedAt,
+    quickMatchWaitingCount,
     errorMessage,
     rejectedReason: rejectedEvent?.reason ?? null,
     rejectedId: rejectedEvent?.id ?? null,
@@ -759,6 +806,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     removeBotFromRoom,
     joinRoom,
     spectateRoom,
+    joinQuickMatch,
+    cancelQuickMatch,
     leaveSpectate,
     refreshLiveMatches,
     startGame,
