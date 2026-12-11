@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { playVictory, playDefeat, playTie } from "../lib/sound";
 import { ConfettiBurst } from "./ConfettiBurst";
+import { MatchAnalysisChart, type AnalysisPlayer } from "./MatchAnalysisChart";
 import { UserAvatar } from "./UserAvatar";
 import type { Player, RoomState } from "../types/game";
 
@@ -19,6 +20,7 @@ export function GameOverModal({
   onRematch,
   onLeaveRoom,
 }: GameOverModalProps) {
+  const [tab, setTab] = useState<"overview" | "stats">("overview");
   const isSpectator = !currentPlayer;
   const currentPlayerId = currentPlayer?.id ?? null;
   const isMultiPlayer = roomState.players.length > 2;
@@ -92,6 +94,36 @@ export function GameOverModal({
     null as (typeof roomState.wordChain)[number] | null
   );
 
+  const MULTI_CHART_COLORS = ["#38BDF8", "#2EE59D", "#A78BFA", "#FBBF24"];
+  const analysisPlayers: AnalysisPlayer[] = isMultiPlayer
+    ? roomState.players.map((p, idx) => ({
+        id: p.id,
+        name: p.id === currentPlayerId ? `${p.name} (You)` : p.name,
+        score: p.score || 0,
+        colorHex:
+          p.id === currentPlayerId
+            ? "#38BDF8"
+            : MULTI_CHART_COLORS[(idx + 1) % MULTI_CHART_COLORS.length]!,
+      }))
+    : [
+        {
+          id: leftPlayer.id,
+          name: leftPlayer.id === currentPlayerId ? "You" : leftPlayer.name,
+          score: myScore,
+          colorHex: "#38BDF8",
+        },
+        ...(rightPlayer
+          ? [
+              {
+                id: rightPlayer.id,
+                name: rightPlayer.name,
+                score: oppScore,
+                colorHex: "#2EE59D",
+              },
+            ]
+          : []),
+      ];
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       {isWinner && <ConfettiBurst />}
@@ -147,6 +179,45 @@ export function GameOverModal({
             : `Lost the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}`}
         </p>
 
+        {/* Overview / Statistics Tab Switcher */}
+        <div className="mt-3 grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/45 p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setTab("overview")}
+            className={`rounded-xl py-1.5 transition ${
+              tab === "overview"
+                ? "bg-white/[0.12] text-[#7BFFC8]"
+                : "text-white/50 hover:text-white"
+            }`}
+          >
+            Overview 📈
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("stats")}
+            className={`rounded-xl py-1.5 transition ${
+              tab === "stats"
+                ? "bg-white/[0.12] text-[#7BFFC8]"
+                : "text-white/50 hover:text-white"
+            }`}
+          >
+            Statistics 📊
+          </button>
+        </div>
+
+        {tab === "stats" ? (
+          <div className="my-3.5">
+            <MatchAnalysisChart
+              players={analysisPlayers}
+              words={roomState.wordChain}
+              durationSeconds={roomState.matchDurationSeconds}
+              endReason={roomState.endReason}
+              matchEndsAt={roomState.matchEndsAt}
+              mode="breakdown"
+            />
+          </div>
+        ) : (
+          <>
         {/* Primary Scoreboard: 2-Column Duo or Ranked Multi-Player Leaderboard */}
         {isMultiPlayer ? (
           <div className="my-4 space-y-2 text-left">
@@ -283,6 +354,20 @@ export function GameOverModal({
           </div>
         )}
 
+        {/* Interactive Stepped Score Graph */}
+        {roomState.wordChain.length > 0 && (
+          <div className="mb-3">
+            <MatchAnalysisChart
+              players={analysisPlayers}
+              words={roomState.wordChain}
+              durationSeconds={roomState.matchDurationSeconds}
+              endReason={roomState.endReason}
+              matchEndsAt={roomState.matchEndsAt}
+              mode="graph"
+            />
+          </div>
+        )}
+
         {/* Match Highlights */}
         <div className="mb-4 space-y-2 rounded-2xl border border-white/10 bg-black/40 p-3 text-left text-xs">
           <div className="flex items-center justify-between text-white/75 pb-1.5 border-b border-white/10">
@@ -316,6 +401,8 @@ export function GameOverModal({
             </div>
           )}
         </div>
+          </>
+        )}
 
         {/* Action Buttons */}
         <div className="space-y-2">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatLastSeen, formatMatchDateTime } from "../lib/timeFormat";
+import { MatchAnalysisChart } from "./MatchAnalysisChart";
 import {
   AVATAR_COLORS,
   AVATAR_COLOR_STYLES,
@@ -58,6 +59,7 @@ export function ProfileModal({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
+  const [graphMatchId, setGraphMatchId] = useState<string | null>(null);
   const [friendActionBusy, setFriendActionBusy] = useState(false);
   const [invitedSent, setInvitedSent] = useState(false);
 
@@ -673,17 +675,50 @@ export function ProfileModal({
 
                       {m.words.length > 0 && (
                         <div className="mt-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedMatchId(isExpanded ? null : m.id)
-                            }
-                            className="text-[11px] font-bold text-[#7BFFC8] hover:underline"
-                          >
-                            {isExpanded
-                              ? "Hide words ▲"
-                              : `View word chain (${m.totalWords} words) ▼`}
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedMatchId(isExpanded ? null : m.id)
+                              }
+                              className="text-[11px] font-bold text-[#7BFFC8] hover:underline"
+                            >
+                              {isExpanded
+                                ? "Hide words ▲"
+                                : `View word chain (${m.totalWords} words) ▼`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGraphMatchId(graphMatchId === m.id ? null : m.id)
+                              }
+                              className="text-[11px] font-bold text-sky-300 hover:underline"
+                            >
+                              {graphMatchId === m.id ? "Hide graph ▲" : "📈 Match Graph"}
+                            </button>
+                          </div>
+
+                          {graphMatchId === m.id && (
+                            <div className="mt-2">
+                              <MatchAnalysisChart
+                                players={m.participants.map((p, pIdx) => ({
+                                  id: `${p.playerName}-${pIdx}`,
+                                  name: p.playerName,
+                                  score: p.score,
+                                  colorHex:
+                                    displayedUser && p.userId === displayedUser.id
+                                      ? "#38BDF8"
+                                      : ["#2EE59D", "#A78BFA", "#FBBF24", "#FB7185"][
+                                          pIdx % 4
+                                        ]!,
+                                }))}
+                                words={m.words}
+                                durationSeconds={m.durationSeconds}
+                                endReason={m.endReason}
+                                mode="both"
+                              />
+                            </div>
+                          )}
 
                           {isExpanded && (
                             <div className="mt-2 flex flex-wrap gap-1 rounded-xl bg-black/50 p-2">
