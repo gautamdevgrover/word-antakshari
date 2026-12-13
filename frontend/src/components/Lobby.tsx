@@ -634,34 +634,6 @@ export function Lobby({
           </button>
 
           <nav className="flex shrink-0 gap-1.5">
-            {onOpenRules && (
-              <button
-                type="button"
-                aria-label="How to play"
-                title="How to Play"
-                onClick={onOpenRules}
-                className={cx(
-                  "flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-sm font-bold text-white/80 transition hover:bg-white/[0.08] hover:text-white",
-                  FOCUS_RING
-                )}
-              >
-                ❓
-              </button>
-            )}
-            {onOpenFeedback && (
-              <button
-                type="button"
-                aria-label="Share feedback"
-                title="Give Feedback"
-                onClick={onOpenFeedback}
-                className={cx(
-                  "flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-sm font-bold text-white/80 transition hover:bg-white/[0.08] hover:text-white",
-                  FOCUS_RING
-                )}
-              >
-                💬
-              </button>
-            )}
             {authUser && (
               <button
                 type="button"
@@ -717,8 +689,8 @@ export function Lobby({
         </header>
 
         <div className="lg:mt-12 lg:grid lg:grid-cols-[1fr_420px] lg:items-center lg:gap-16">
-          <div className="mt-5 lg:mt-0 space-y-4">
-            <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-start">
+          <div className="mt-4 lg:mt-0 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2EE59D]/30 bg-[#2EE59D]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#7BFFC8]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#2EE59D] animate-pulse" />
                 <span>{Math.max(1, onlinePlayers)} online</span>
@@ -736,6 +708,32 @@ export function Lobby({
                   </span>
                 );
               })()}
+              {onOpenRules && (
+                <button
+                  type="button"
+                  onClick={onOpenRules}
+                  className={cx(
+                    "inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-bold text-white/75 transition hover:bg-white/[0.08] hover:text-white",
+                    FOCUS_RING
+                  )}
+                >
+                  <span>❓</span>
+                  <span>Rules</span>
+                </button>
+              )}
+              {onOpenFeedback && (
+                <button
+                  type="button"
+                  onClick={onOpenFeedback}
+                  className={cx(
+                    "inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-bold text-white/75 transition hover:bg-white/[0.08] hover:text-white",
+                    FOCUS_RING
+                  )}
+                >
+                  <span>💬</span>
+                  <span>Feedback</span>
+                </button>
+              )}
             </div>
 
             <HeroBrand />
@@ -765,12 +763,12 @@ export function Lobby({
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 truncate text-[11px] text-white/65">
+                  <p className="mt-0.5 text-[11px] text-white/65">
                     {dailyCompletedToday
-                      ? "Completed today ✓ • View rank or practice again"
+                      ? "Completed today ✓ • View rank or practice"
                       : dailySeedWord
-                      ? `Today's word: ${dailySeedWord.toUpperCase()} • Compete on global daily board!`
-                      : "Same starting word for everyone • Play your 60s run!"}
+                      ? `Today's seed: ${dailySeedWord.toUpperCase()} • Global daily board`
+                      : "Same word for everyone • Play your 60s run!"}
                   </p>
                 </div>
                 <span className="shrink-0 rounded-xl bg-[#2EE59D] px-3 py-1.5 text-xs font-black text-[#04140D]">

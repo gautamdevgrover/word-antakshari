@@ -234,29 +234,17 @@ export function ProfileModal({
                 avatarImage={editing ? draftImage : displayedUser.avatarImage}
                 size="lg"
               />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <h2 className="truncate text-base font-black text-white">
-                    {displayedUser.displayName}
-                  </h2>
-                  {(() => {
-                    const rank = getPlayerRank(displayedUser);
-                    return (
-                      <span
-                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${rank.badgeClass}`}
-                      >
-                        {rank.icon} {rank.label}
-                      </span>
-                    );
-                  })()}
-                </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-base font-black text-white">
+                  {displayedUser.displayName}
+                </h2>
                 <p className="truncate font-mono text-xs font-semibold text-[#7BFFC8]">
                   @{displayedUser.username}
                 </p>
                 {!isOwnProfile ? (
-                  <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-white/60">
+                  <p className="mt-0.5 truncate text-[10px] text-white/60">
                     <span
-                      className={`inline-block h-2 w-2 rounded-full ${
+                      className={`mr-1.5 inline-block h-2 w-2 rounded-full ${
                         presence.roomCode
                           ? "bg-amber-400"
                           : presence.online
@@ -272,13 +260,25 @@ export function ProfileModal({
                       ? "Online now"
                       : formatLastSeen(displayedUser.lastSeenAt)}
                     {displayedUser.createdAt && (
-                      <> • Joined {new Date(displayedUser.createdAt).toLocaleDateString()}</>
+                      <>
+                        {" • "}
+                        {new Date(displayedUser.createdAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </>
                     )}
                   </p>
                 ) : (
                   displayedUser.createdAt && (
-                    <p className="mt-0.5 text-[10px] text-white/45">
-                      Member since {new Date(displayedUser.createdAt).toLocaleDateString()}
+                    <p className="mt-0.5 whitespace-nowrap text-[10px] text-white/45">
+                      Joined{" "}
+                      {new Date(displayedUser.createdAt).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
                     </p>
                   )
                 )}
@@ -620,30 +620,37 @@ export function ProfileModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 rounded-2xl border border-white/10 bg-black/40 p-2.5 text-center text-xs">
-                <div>
-                  <p className="font-mono text-sm font-black text-white">
-                    {displayedUser.bestMatchScore}
-                  </p>
-                  <p className="text-[10px] text-neutral-400">Best Match</p>
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-black/40 p-2.5 text-center text-xs">
+                  <div>
+                    <p className="font-mono text-sm font-black text-white">
+                      {displayedUser.bestMatchScore}
+                    </p>
+                    <p className="text-[10px] text-neutral-400">Best Match</p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-sm font-black text-white">
+                      {displayedUser.totalScore}
+                    </p>
+                    <p className="text-[10px] text-neutral-400">Total Pts</p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-sm font-black text-amber-300">
+                      {displayedUser.currentStreak}/{displayedUser.bestStreak}
+                    </p>
+                    <p className="text-[10px] text-neutral-400">Win Streak</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-mono text-sm font-black text-white">
-                    {displayedUser.totalScore}
-                  </p>
-                  <p className="text-[10px] text-neutral-400">Total Pts</p>
-                </div>
-                <div>
-                  <p className="font-mono text-sm font-black text-amber-300">
-                    {displayedUser.currentStreak}/{displayedUser.bestStreak}
-                  </p>
-                  <p className="text-[10px] text-neutral-400">Streak</p>
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate font-bold uppercase text-sky-300">
-                    {displayedUser.longestWord || "—"}
-                  </p>
-                  <p className="text-[10px] text-neutral-400">Longest</p>
+
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs">
+                  <span className="text-[11px] font-semibold text-neutral-400">
+                    📏 Longest Word
+                  </span>
+                  <span className="font-mono text-xs font-black uppercase text-sky-300">
+                    {displayedUser.longestWord
+                      ? `${displayedUser.longestWord} (${displayedUser.longestWord.length})`
+                      : "—"}
+                  </span>
                 </div>
               </div>
             </>

@@ -277,7 +277,7 @@ export function FriendsModal({
                       size="sm"
                     />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${
                             f.roomCode
@@ -288,9 +288,9 @@ export function FriendsModal({
                           }`}
                         />
                         <p className="truncate text-xs font-bold text-white">{f.displayName}</p>
-                        <span className="truncate text-[11px] text-[#7BFFC8]">@{f.username}</span>
                       </div>
-                      <p className="mt-0.5 text-[10px] text-neutral-400">
+                      <p className="mt-0.5 truncate text-[10px] text-neutral-400">
+                        <span className="text-[#7BFFC8]">@{f.username}</span> •{" "}
                         {f.roomCode
                           ? f.roomStatus === "active"
                             ? `Playing #${f.roomCode}`
@@ -298,7 +298,7 @@ export function FriendsModal({
                           : f.online
                           ? "Online now"
                           : formatLastSeen(f.lastSeenAt)}{" "}
-                        • {f.wins}W / {f.matchesPlayed}M • View profile ›
+                        • {f.wins}W / {f.matchesPlayed}M
                       </p>
                     </div>
                   </button>
@@ -564,28 +564,30 @@ export function FriendsModal({
                         avatarImage={entry.avatarImage}
                         size="sm"
                       />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <p className="truncate text-xs font-bold text-white">
-                            {entry.displayName}
-                          </p>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-white">
+                          {entry.displayName}
+                        </p>
+                        <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
+                          <span className="truncate text-[10px] text-[#7BFFC8]">
+                            @{entry.username}
+                          </span>
                           {(() => {
                             const rank = getPlayerRank(entry);
                             return (
                               <span
-                                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${rank.badgeClass}`}
+                                className={`shrink-0 rounded-full border px-1.5 py-[1px] text-[9px] font-extrabold ${rank.badgeClass}`}
                               >
                                 {rank.icon} {rank.label}
                               </span>
                             );
                           })()}
                         </div>
-                        <p className="text-[10px] text-[#7BFFC8]">@{entry.username}</p>
                       </div>
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="font-mono text-xs font-black text-amber-300">
-                        {entry.wins} Wins
+                        {entry.wins} {entry.wins === 1 ? "Win" : "Wins"}
                       </p>
                       <p className="text-[10px] text-neutral-400">
                         {entry.totalScore} pts • 🔥{entry.bestStreak}

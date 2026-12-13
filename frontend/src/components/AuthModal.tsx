@@ -303,57 +303,59 @@ export function AuthModal({
   if (!onClose) {
     return (
       <ArcadeBackdrop>
-        <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-between px-4 py-6 lg:px-8">
-          <div className="my-auto grid items-center gap-8 lg:grid-cols-[1fr_400px] lg:gap-14">
-            <div className="space-y-4">
+        <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-between px-4 py-4 lg:px-8 lg:py-6">
+          <div className="my-auto grid items-center gap-5 lg:grid-cols-[1fr_400px] lg:gap-14">
+            <div className="space-y-3 lg:space-y-4">
               {publicStats && (
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#2EE59D]/35 bg-[#2EE59D]/10 px-3 py-1 text-[11px] font-bold text-[#7BFFC8]">
-                  <span className="h-2 w-2 rounded-full bg-[#2EE59D] animate-pulse" />
-                  <span>
-                    {Math.max(1, publicStats.onlinePlayers)} online
-                    {publicStats.totalMatchesPlayed > 0
-                      ? ` • ${publicStats.totalMatchesPlayed.toLocaleString()} matches played`
-                      : ""}
-                  </span>
+                <div className="flex justify-center lg:justify-start">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#2EE59D]/35 bg-[#2EE59D]/10 px-3 py-0.5 text-[11px] font-bold text-[#7BFFC8]">
+                    <span className="h-2 w-2 rounded-full bg-[#2EE59D] animate-pulse" />
+                    <span>
+                      {Math.max(1, publicStats.onlinePlayers)} online
+                      {publicStats.totalMatchesPlayed > 0
+                        ? ` • ${publicStats.totalMatchesPlayed.toLocaleString()} matches played`
+                        : ""}
+                    </span>
+                  </div>
                 </div>
               )}
 
               <HeroBrand compact />
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-white/70">
-                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-semibold text-white/70 lg:justify-start lg:text-[11px]">
+                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5">
                   ⚡ 11s Turns
                 </span>
-                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1">
-                  👀 Live Opponent Typing
+                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5">
+                  👀 Live Typing
                 </span>
-                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1">
-                  🎯 Daily 60s Sprint
+                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5">
+                  🎯 Daily Sprint
                 </span>
               </div>
 
-              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center">
+              <div className="grid grid-cols-[1fr_auto] gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={() => setShowDemo(true)}
                   className={cx(
-                    "inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-[#2EE59D]/45 bg-[#2EE59D]/15 px-4 text-sm font-extrabold text-[#7BFFC8] transition hover:bg-[#2EE59D]/25 active:scale-[0.98]",
+                    "inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#2EE59D]/45 bg-[#2EE59D]/15 px-3 text-xs font-extrabold text-[#7BFFC8] transition hover:bg-[#2EE59D]/25 active:scale-[0.98] sm:h-11 sm:text-sm",
                     FOCUS_RING
                   )}
                 >
                   <span>⚡</span>
-                  <span>Try 60s Demo vs Bot (No Sign-Up)</span>
+                  <span className="truncate">Try 60s Demo vs Bot</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowRules(true)}
                   className={cx(
-                    "inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.05] px-4 text-xs font-bold text-white/85 transition hover:bg-white/[0.1]",
+                    "inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-white/85 transition hover:bg-white/[0.1] sm:h-11 sm:px-4",
                     FOCUS_RING
                   )}
                 >
                   <span>❓</span>
-                  <span>How to Play</span>
+                  <span>Rules</span>
                 </button>
               </div>
             </div>
