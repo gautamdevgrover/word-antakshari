@@ -54,6 +54,10 @@ export function getUserPresence(userId: string): { online: boolean; roomCode: st
   return { online: true, roomCode: null };
 }
 
+export function getOnlineUserCount(): number {
+  return socketsByUser.size;
+}
+
 export function addSpectator(
   roomCode: string,
   socketId: string,

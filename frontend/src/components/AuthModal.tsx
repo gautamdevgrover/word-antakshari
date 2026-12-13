@@ -1,6 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { DemoMatchModal } from "./DemoMatchModal";
+import { FeedbackModal } from "./FeedbackModal";
+import { PrivacyModal } from "./PrivacyModal";
+import { RulesModal } from "./RulesModal";
 import {
   ArcadeBackdrop,
   FOCUS_RING,
@@ -9,6 +13,7 @@ import {
   TactileButton,
   cx,
 } from "./WordBrand";
+import type { PublicStatsSummary } from "../types/game";
 
 interface AuthModalProps {
   onClose?: () => void;
@@ -39,6 +44,21 @@ export function AuthModal({
   const [submitting, setSubmitting] = useState(false);
   const [googleRedirecting, setGoogleRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const [publicStats, setPublicStats] = useState<PublicStatsSummary | null>(null);
+  const [showDemo, setShowDemo] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
+
+  useEffect(() => {
+    if (onClose) return;
+    fetch("/api/stats/public", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: PublicStatsSummary | null) => {
+        if (data) setPublicStats(data);
+      })
+      .catch(() => {});
+  }, [onClose]);
 
   const creating = tab === "signup";
 
@@ -283,12 +303,106 @@ export function AuthModal({
   if (!onClose) {
     return (
       <ArcadeBackdrop>
-        <main className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col justify-center px-4 py-6 lg:grid lg:grid-cols-[1fr_400px] lg:items-center lg:gap-14 lg:px-8">
-          <div className="mb-6 lg:mb-0">
-            <HeroBrand compact />
+        <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-between px-4 py-6 lg:px-8">
+          <div className="my-auto grid items-center gap-8 lg:grid-cols-[1fr_400px] lg:gap-14">
+            <div className="space-y-4">
+              {publicStats && (
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#2EE59D]/35 bg-[#2EE59D]/10 px-3 py-1 text-[11px] font-bold text-[#7BFFC8]">
+                  <span className="h-2 w-2 rounded-full bg-[#2EE59D] animate-pulse" />
+                  <span>
+                    {Math.max(1, publicStats.onlinePlayers)} online
+                    {publicStats.totalMatchesPlayed > 0
+                      ? ` • ${publicStats.totalMatchesPlayed.toLocaleString()} matches played`
+                      : ""}
+                  </span>
+                </div>
+              )}
+
+              <HeroBrand compact />
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-white/70">
+                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1">
+                  ⚡ 11s Turns
+                </span>
+                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1">
+                  👀 Live Opponent Typing
+                </span>
+                <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1">
+                  🎯 Daily 60s Sprint
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  onClick={() => setShowDemo(true)}
+                  className={cx(
+                    "inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-[#2EE59D]/45 bg-[#2EE59D]/15 px-4 text-sm font-extrabold text-[#7BFFC8] transition hover:bg-[#2EE59D]/25 active:scale-[0.98]",
+                    FOCUS_RING
+                  )}
+                >
+                  <span>⚡</span>
+                  <span>Try 60s Demo vs Bot (No Sign-Up)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRules(true)}
+                  className={cx(
+                    "inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.05] px-4 text-xs font-bold text-white/85 transition hover:bg-white/[0.1]",
+                    FOCUS_RING
+                  )}
+                >
+                  <span>❓</span>
+                  <span>How to Play</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-center">{card}</div>
           </div>
-          <div className="flex justify-center">{card}</div>
+
+          <footer className="mt-8 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/10 pt-4 text-[11px] text-white/45">
+            <span>Built by Gautam Dev Grover</span>
+            <button
+              type="button"
+              onClick={() => setShowRules(true)}
+              className="font-semibold text-white/65 hover:text-[#7BFFC8]"
+            >
+              ❓ Rules
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFeedback(true)}
+              className="font-semibold text-white/65 hover:text-[#7BFFC8]"
+            >
+              💬 Feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPrivacy(true)}
+              className="font-semibold text-white/65 hover:text-[#7BFFC8]"
+            >
+              🛡️ Privacy
+            </button>
+          </footer>
         </main>
+
+        {showDemo && (
+          <DemoMatchModal
+            onClose={() => setShowDemo(false)}
+            onPromptSignIn={() => setShowDemo(false)}
+          />
+        )}
+        {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+        {showFeedback && (
+          <FeedbackModal contextLabel="landing_screen" onClose={() => setShowFeedback(false)} />
+        )}
+        {showPrivacy && (
+          <PrivacyModal
+            onClose={() => setShowPrivacy(false)}
+            onOpenFeedback={() => setShowFeedback(true)}
+          />
+        )}
       </ArcadeBackdrop>
     );
   }

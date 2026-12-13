@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatLastSeen } from "../lib/timeFormat";
+import { getPlayerRank } from "../lib/rank";
 import { UserAvatar } from "./UserAvatar";
 import type {
   FriendRequestItem,
@@ -564,9 +565,21 @@ export function FriendsModal({
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-bold text-white">
-                          {entry.displayName}
-                        </p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="truncate text-xs font-bold text-white">
+                            {entry.displayName}
+                          </p>
+                          {(() => {
+                            const rank = getPlayerRank(entry);
+                            return (
+                              <span
+                                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${rank.badgeClass}`}
+                              >
+                                {rank.icon} {rank.label}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <p className="text-[10px] text-[#7BFFC8]">@{entry.username}</p>
                       </div>
                     </div>

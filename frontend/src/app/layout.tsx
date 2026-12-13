@@ -18,9 +18,32 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Word Antakshari",
-  description: "A word-chain game for two, wherever you are.",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_ORIGIN || "https://antakshari.gautamdevgrover.online"),
+  title: "Word Antakshari — Live Multiplayer English Word-Chain Game",
+  description:
+    "Fast 11-second turns, live opponent keystrokes, 60s Daily Word Sprint, spectator mode & WordBot Titan. Play free online or challenge your friends!",
   applicationName: "Word Antakshari",
+  keywords: [
+    "word game",
+    "word antakshari",
+    "word chain game",
+    "multiplayer word game",
+    "vocabulary duel",
+    "shiritori english",
+  ],
+  openGraph: {
+    type: "website",
+    title: "Word Antakshari — Real-Time Word Chain Arena",
+    description:
+      "11-second turns, live opponent typing, 60s Daily Sprint & AI WordBot Titan. Can you keep the chain alive?",
+    siteName: "Word Antakshari",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Word Antakshari — Real-Time Word Chain Arena",
+    description:
+      "11-second turns, live opponent typing, 60s Daily Sprint & WordBot Titan. Play free online!",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

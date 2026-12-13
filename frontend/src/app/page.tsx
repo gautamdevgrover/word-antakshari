@@ -7,12 +7,24 @@ import { Lobby } from "../components/Lobby";
 import { Arena } from "../components/Arena";
 import { GameOverModal } from "../components/GameOverModal";
 import { AuthModal } from "../components/AuthModal";
+import { DailyChallengeModal } from "../components/DailyChallengeModal";
+import { FeedbackModal } from "../components/FeedbackModal";
+import { PrivacyModal } from "../components/PrivacyModal";
 import { ProfileModal } from "../components/ProfileModal";
 import { FriendsModal } from "../components/FriendsModal";
+import { RulesModal } from "../components/RulesModal";
 
 export default function Home() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [dailyModalOpen, setDailyModalOpen] = useState(false);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
+  const [dailyMeta, setDailyMeta] = useState<{ seedWord: string | null; completedToday: boolean }>({
+    seedWord: null,
+    completedToday: false,
+  });
   const [viewingUsername, setViewingUsername] = useState<string | null>(null);
   const [friendsModalTab, setFriendsModalTab] = useState<
     "friends" | "requests" | "search" | "leaderboard" | null
@@ -22,12 +34,16 @@ export default function Home() {
   const reconnectRef = useRef<() => void>(() => {});
   const refreshUserRef = useRef<() => Promise<void>>(async () => {});
   const [inviteRoomCode, setInviteRoomCode] = useState<string | null>(null);
+  const [pendingSpectateCode, setPendingSpectateCode] = useState<string | null>(null);
   const [authUrlError, setAuthUrlError] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get("room");
     if (code) setInviteRoomCode(code.trim().toUpperCase());
+
+    const spectate = params.get("spectate");
+    if (spectate) setPendingSpectateCode(spectate.trim().toUpperCase());
 
     const authErr = params.get("auth_error");
     if (authErr) {
@@ -61,6 +77,7 @@ export default function Home() {
     quickMatchSearching,
     quickMatchQueuedAt,
     quickMatchWaitingCount,
+    onlinePlayers,
     errorMessage,
     rejectedReason,
     rejectedId,
@@ -122,6 +139,35 @@ export default function Home() {
   useEffect(() => {
     void loadPendingRequestsCount();
   }, [loadPendingRequestsCount, friendsModalTab]);
+
+  const loadDailySummaryMeta = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await fetch("/api/daily", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { seedWord?: string; myEntry?: unknown };
+      setDailyMeta({
+        seedWord: data.seedWord ?? null,
+        completedToday: Boolean(data.myEntry),
+      });
+    } catch {
+      // Ignore transient failures
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadDailySummaryMeta();
+  }, [loadDailySummaryMeta, dailyModalOpen]);
+
+  useEffect(() => {
+    if (user && isConnected && pendingSpectateCode && !roomState) {
+      spectateRoom(pendingSpectateCode);
+      setPendingSpectateCode(null);
+    }
+  }, [user, isConnected, pendingSpectateCode, roomState, spectateRoom]);
 
   const handleJoinRoomCode = (roomCode: string) => {
     const name =
@@ -206,6 +252,9 @@ export default function Home() {
           quickMatchSearching={quickMatchSearching}
           quickMatchQueuedAt={quickMatchQueuedAt}
           quickMatchWaitingCount={quickMatchWaitingCount}
+          onlinePlayers={onlinePlayers}
+          dailySeedWord={dailyMeta.seedWord}
+          dailyCompletedToday={dailyMeta.completedToday}
           onJoinQuickMatch={joinQuickMatch}
           onCancelQuickMatch={cancelQuickMatch}
           onCreateRoom={createRoom}
@@ -225,6 +274,10 @@ export default function Home() {
             setProfileModalOpen(true);
           }}
           onOpenFriends={(tab) => setFriendsModalTab(tab || "friends")}
+          onOpenDaily={() => setDailyModalOpen(true)}
+          onOpenFeedback={() => setFeedbackModalOpen(true)}
+          onOpenRules={() => setRulesModalOpen(true)}
+          onOpenPrivacy={() => setPrivacyModalOpen(true)}
         />
       ) : (
         <>
@@ -255,6 +308,7 @@ export default function Home() {
               currentPlayer={currentPlayer}
               onRematch={requestRematch}
               onLeaveRoom={leaveRoom}
+              onOpenFeedback={() => setFeedbackModalOpen(true)}
             />
           )}
         </>
@@ -302,6 +356,33 @@ export default function Home() {
           onJoinRoomCode={handleJoinRoomCode}
           onSpectateRoomCode={spectateRoom}
           onFriendshipChanged={() => void loadPendingRequestsCount()}
+        />
+      )}
+
+      {dailyModalOpen && (
+        <DailyChallengeModal
+          currentUserId={user?.id}
+          onClose={() => setDailyModalOpen(false)}
+          onDailyCompleted={() => {
+            void refreshUser();
+            void loadDailySummaryMeta();
+          }}
+        />
+      )}
+
+      {feedbackModalOpen && (
+        <FeedbackModal
+          contextLabel={inActiveArena ? `room:${roomState?.roomCode}` : "lobby"}
+          onClose={() => setFeedbackModalOpen(false)}
+        />
+      )}
+
+      {rulesModalOpen && <RulesModal onClose={() => setRulesModalOpen(false)} />}
+
+      {privacyModalOpen && (
+        <PrivacyModal
+          onClose={() => setPrivacyModalOpen(false)}
+          onOpenFeedback={() => setFeedbackModalOpen(true)}
         />
       )}
     </>

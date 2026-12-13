@@ -38,6 +38,8 @@ export interface PublicUserProfile {
   longestWord: string | null;
   currentStreak: number;
   bestStreak: number;
+  dailyStreak?: number;
+  lastDailyDate?: string | null;
   lastSeenAt?: string;
   createdAt?: string;
 }
@@ -225,4 +227,50 @@ export interface LiveMatchSummary {
     forfeited?: boolean;
     connected: boolean;
   }>;
+}
+
+export interface DailyLeaderboardEntry {
+  rank: number;
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+  avatarEmoji?: string | null;
+  avatarImage?: string | null;
+  score: number;
+  wordsCount: number;
+  longestWord: string | null;
+  createdAt: string;
+}
+
+export interface DailyWordItem {
+  word: string;
+  score: number;
+  speedBonus: number;
+  timestamp: number;
+}
+
+export interface DailyChallengeSummary {
+  dateKey: string;
+  seedWord: string;
+  durationSeconds: number;
+  nextResetAt: string;
+  totalParticipants: number;
+  leaderboard: DailyLeaderboardEntry[];
+  dailyStreak: number;
+  myEntry: {
+    score: number;
+    wordsCount: number;
+    longestWord: string | null;
+    rank: number | null;
+    words: DailyWordItem[];
+    createdAt: string;
+  } | null;
+}
+
+export interface PublicStatsSummary {
+  onlinePlayers: number;
+  liveMatches: number;
+  totalMatchesPlayed: number;
+  totalPlayers: number;
 }

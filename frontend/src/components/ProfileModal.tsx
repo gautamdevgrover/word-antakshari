@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatLastSeen, formatMatchDateTime } from "../lib/timeFormat";
+import { getPlayerRank } from "../lib/rank";
 import { MatchAnalysisChart } from "./MatchAnalysisChart";
 import {
   AVATAR_COLORS,
@@ -234,9 +235,21 @@ export function ProfileModal({
                 size="lg"
               />
               <div className="min-w-0">
-                <h2 className="truncate text-base font-black text-white">
-                  {displayedUser.displayName}
-                </h2>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="truncate text-base font-black text-white">
+                    {displayedUser.displayName}
+                  </h2>
+                  {(() => {
+                    const rank = getPlayerRank(displayedUser);
+                    return (
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${rank.badgeClass}`}
+                      >
+                        {rank.icon} {rank.label}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <p className="truncate font-mono text-xs font-semibold text-[#7BFFC8]">
                   @{displayedUser.username}
                 </p>
@@ -553,6 +566,35 @@ export function ProfileModal({
           {/* Career Stats Grid */}
           {displayedUser && (
             <>
+              {(() => {
+                const rank = getPlayerRank(displayedUser);
+                return (
+                  <div className="rounded-2xl border border-white/10 bg-black/40 p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white">
+                        {rank.icon} {rank.label} Tier
+                        {(displayedUser.dailyStreak || 0) > 0 && (
+                          <span className="ml-2 rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                            🎯 {displayedUser.dailyStreak}d Daily Streak
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#7BFFC8]">
+                        {rank.nextLabel
+                          ? `${rank.points}/${rank.nextPoints} → ${rank.nextLabel}`
+                          : "Max Rank!"}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#2EE59D] to-sky-400 transition-all"
+                        style={{ width: `${rank.progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-4 gap-2 text-center">
                 <div className="rounded-2xl border border-white/10 bg-black/40 p-2">
                   <p className="font-mono text-lg font-black text-[#7BFFC8]">

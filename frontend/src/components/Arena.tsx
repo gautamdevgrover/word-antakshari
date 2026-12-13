@@ -186,6 +186,7 @@ export function Arena({
   >([]);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
   const [pasteBlockedMsg, setPasteBlockedMsg] = useState<string | null>(null);
+  const [flaggedNotice, setFlaggedNotice] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const [viewportTop, setViewportTop] = useState<number>(0);
 
@@ -590,7 +591,10 @@ export function Arena({
 
     setWordInput(sanitized);
     setCaretPos(Math.min(sanitized.length, sanitizedBeforeCaret.length));
-    if (rejectedReason) onClearRejectedReason();
+    if (rejectedReason) {
+      onClearRejectedReason();
+      setFlaggedNotice(null);
+    }
 
     if (sanitized.length > 0) {
       isCurrentlyTypingRef.current = true;
@@ -605,6 +609,31 @@ export function Arena({
       stopTypingSignal();
     }
   };
+
+  const handleFlagRejectedWord = useCallback(
+    async (reason: string) => {
+      const match = reason.match(/"([A-Z]+)"/i);
+      const word = match?.[1]?.toLowerCase() || "";
+      if (!word) return;
+      try {
+        await fetch("/api/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            category: "missing_word",
+            flaggedWord: word,
+            context: `arena_room:${roomState.roomCode}`,
+          }),
+        });
+        setFlaggedNotice(`Flagged "${word.toUpperCase()}" ✓`);
+        setTimeout(() => setFlaggedNotice(null), 2200);
+      } catch {
+        // Ignore transient failure
+      }
+    },
+    [roomState.roomCode]
+  );
 
   const handleQuickChatClick = useCallback(
     (text: string) => {
@@ -1532,9 +1561,29 @@ export function Arena({
               : "border-t border-white/10"
           }`}
         >
-        {(pasteBlockedMsg || rejectedReason) && (
-          <div className="absolute -top-10 left-3 right-3 mx-auto max-w-md rounded-xl border border-rose-400/40 bg-rose-600/95 px-3 py-1.5 text-center text-xs font-bold text-white shadow-lg backdrop-blur-md animate-shake">
-            {pasteBlockedMsg ? `🚫 ${pasteBlockedMsg}` : `⚠️ ${rejectedReason}`}
+        {(pasteBlockedMsg || rejectedReason || flaggedNotice) && (
+          <div className="absolute -top-10 left-3 right-3 mx-auto flex max-w-md items-center justify-between gap-2 rounded-xl border border-rose-400/40 bg-rose-600/95 px-3 py-1.5 text-center text-xs font-bold text-white shadow-lg backdrop-blur-md animate-shake">
+            <span className="min-w-0 flex-1 truncate">
+              {flaggedNotice
+                ? `🙌 ${flaggedNotice}`
+                : pasteBlockedMsg
+                ? `🚫 ${pasteBlockedMsg}`
+                : `⚠️ ${rejectedReason}`}
+            </span>
+            {!pasteBlockedMsg &&
+              !flaggedNotice &&
+              rejectedReason &&
+              rejectedReason.includes("not a recognized English word") && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void handleFlagRejectedWord(rejectedReason)}
+                  className="shrink-0 rounded-lg bg-white/20 px-2 py-0.5 text-[10px] font-black text-white transition hover:bg-white/30"
+                >
+                  Flag word?
+                </button>
+              )}
           </div>
         )}
 

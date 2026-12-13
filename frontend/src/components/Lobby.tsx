@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { getPlayerRank } from "../lib/rank";
 import { unlockAudio } from "../lib/sound";
 import {
   ArcadeBackdrop,
@@ -33,6 +34,9 @@ interface LobbyProps {
   quickMatchSearching?: boolean;
   quickMatchQueuedAt?: number | null;
   quickMatchWaitingCount?: number;
+  onlinePlayers?: number;
+  dailySeedWord?: string | null;
+  dailyCompletedToday?: boolean;
   onJoinQuickMatch?: (playerName: string) => void;
   onCancelQuickMatch?: () => void;
   onCreateRoom: (
@@ -57,6 +61,10 @@ interface LobbyProps {
   onOpenAuth: () => void;
   onOpenProfile: () => void;
   onOpenFriends: (tab?: "friends" | "requests" | "search" | "leaderboard") => void;
+  onOpenDaily?: () => void;
+  onOpenFeedback?: () => void;
+  onOpenRules?: () => void;
+  onOpenPrivacy?: () => void;
 }
 
 const DURATION_OPTIONS: { value: MatchDurationSeconds; label: string }[] = [
@@ -173,6 +181,9 @@ export function Lobby({
   quickMatchSearching = false,
   quickMatchQueuedAt = null,
   quickMatchWaitingCount = 0,
+  onlinePlayers = 1,
+  dailySeedWord = null,
+  dailyCompletedToday = false,
   onJoinQuickMatch,
   onCancelQuickMatch,
   onCreateRoom,
@@ -189,6 +200,10 @@ export function Lobby({
   onOpenAuth,
   onOpenProfile,
   onOpenFriends,
+  onOpenDaily,
+  onOpenFeedback,
+  onOpenRules,
+  onOpenPrivacy,
 }: LobbyProps) {
   const [playerName, setPlayerName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState("");
@@ -568,12 +583,12 @@ export function Lobby({
     <ArcadeBackdrop>
       <main className="mx-auto w-full max-w-[430px] px-4 pb-8 pt-3 lg:max-w-5xl lg:px-8 lg:pt-6">
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-3">
+        <header className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={authUser ? onOpenProfile : onOpenAuth}
             className={cx(
-              "flex h-11 min-w-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3 transition hover:bg-white/[0.08]",
+              "flex h-11 min-w-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-2.5 transition hover:bg-white/[0.08]",
               FOCUS_RING
             )}
           >
@@ -587,6 +602,19 @@ export function Lobby({
             <span className="truncate text-sm font-bold text-white">
               {authUser ? `@${authUser.username}` : "Sign in"}
             </span>
+            {authUser && (() => {
+              const rank = getPlayerRank(authUser);
+              return (
+                <span
+                  className={cx(
+                    "hidden shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-extrabold sm:inline-flex",
+                    rank.badgeClass
+                  )}
+                >
+                  {rank.icon} {rank.label}
+                </span>
+              );
+            })()}
             {authUser && (
               <span
                 className="shrink-0 rounded-full bg-amber-300/[0.12] px-2 py-0.5 font-mono text-[11px] font-bold text-amber-200"
@@ -595,9 +623,45 @@ export function Lobby({
                 🏆 {authUser.wins}
               </span>
             )}
+            {authUser && authUser.currentStreak >= 2 && (
+              <span
+                className="shrink-0 rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-rose-200"
+                title="Active PvP Win Streak"
+              >
+                🔥{authUser.currentStreak}
+              </span>
+            )}
           </button>
 
-          <nav className="flex shrink-0 gap-2">
+          <nav className="flex shrink-0 gap-1.5">
+            {onOpenRules && (
+              <button
+                type="button"
+                aria-label="How to play"
+                title="How to Play"
+                onClick={onOpenRules}
+                className={cx(
+                  "flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-sm font-bold text-white/80 transition hover:bg-white/[0.08] hover:text-white",
+                  FOCUS_RING
+                )}
+              >
+                ❓
+              </button>
+            )}
+            {onOpenFeedback && (
+              <button
+                type="button"
+                aria-label="Share feedback"
+                title="Give Feedback"
+                onClick={onOpenFeedback}
+                className={cx(
+                  "flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-sm font-bold text-white/80 transition hover:bg-white/[0.08] hover:text-white",
+                  FOCUS_RING
+                )}
+              >
+                💬
+              </button>
+            )}
             {authUser && (
               <button
                 type="button"
@@ -652,9 +716,68 @@ export function Lobby({
           </nav>
         </header>
 
-        <div className="lg:mt-16 lg:grid lg:grid-cols-[1fr_420px] lg:items-center lg:gap-16">
-          <div className="mt-6 lg:mt-0">
+        <div className="lg:mt-12 lg:grid lg:grid-cols-[1fr_420px] lg:items-center lg:gap-16">
+          <div className="mt-5 lg:mt-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-start">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2EE59D]/30 bg-[#2EE59D]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#7BFFC8]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#2EE59D] animate-pulse" />
+                <span>{Math.max(1, onlinePlayers)} online</span>
+              </span>
+              {authUser && (() => {
+                const rank = getPlayerRank(authUser);
+                return (
+                  <span
+                    className={cx(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold sm:hidden",
+                      rank.badgeClass
+                    )}
+                  >
+                    {rank.icon} {rank.label}
+                  </span>
+                );
+              })()}
+            </div>
+
             <HeroBrand />
+
+            {/* Daily 60s Word Sprint Card */}
+            {onOpenDaily && (
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudio();
+                  onOpenDaily();
+                }}
+                className={cx(
+                  GLASS_CARD,
+                  "flex w-full items-center justify-between gap-3 border-[#2EE59D]/30 bg-gradient-to-r from-[#2EE59D]/[0.11] via-white/[0.04] to-amber-400/[0.08] px-4 py-3 text-left transition hover:border-[#2EE59D]/60 active:scale-[0.99]",
+                  FOCUS_RING
+                )}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black text-[#7BFFC8]">
+                      🎯 Daily 60s Word Sprint
+                    </span>
+                    {(authUser?.dailyStreak || 0) > 0 && (
+                      <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                        🔥 {authUser?.dailyStreak}d
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-white/65">
+                    {dailyCompletedToday
+                      ? "Completed today ✓ • View rank or practice again"
+                      : dailySeedWord
+                      ? `Today's word: ${dailySeedWord.toUpperCase()} • Compete on global daily board!`
+                      : "Same starting word for everyone • Play your 60s run!"}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-xl bg-[#2EE59D] px-3 py-1.5 text-xs font-black text-[#04140D]">
+                  {dailyCompletedToday ? "Board" : "Play →"}
+                </span>
+              </button>
+            )}
           </div>
 
           <section className="mt-6 lg:mt-0">
@@ -1099,6 +1222,37 @@ export function Lobby({
             )}
           </section>
         </div>
+
+        <footer className="mt-8 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/10 pt-4 text-[11px] text-white/45">
+          <span>Built by Gautam Dev Grover</span>
+          {onOpenRules && (
+            <button
+              type="button"
+              onClick={onOpenRules}
+              className="font-semibold text-white/65 hover:text-[#7BFFC8]"
+            >
+              ❓ Rules
+            </button>
+          )}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="font-semibold text-white/65 hover:text-[#7BFFC8]"
+            >
+              💬 Feedback
+            </button>
+          )}
+          {onOpenPrivacy && (
+            <button
+              type="button"
+              onClick={onOpenPrivacy}
+              className="font-semibold text-white/65 hover:text-[#7BFFC8]"
+            >
+              🛡️ Privacy
+            </button>
+          )}
+        </footer>
       </main>
       <Toast text={toast} />
     </ArcadeBackdrop>

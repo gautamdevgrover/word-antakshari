@@ -12,6 +12,7 @@ interface GameOverModalProps {
   currentPlayer: Player | null;
   onRematch: () => void;
   onLeaveRoom: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export function GameOverModal({
@@ -19,8 +20,10 @@ export function GameOverModal({
   currentPlayer,
   onRematch,
   onLeaveRoom,
+  onOpenFeedback,
 }: GameOverModalProps) {
-  const [tab, setTab] = useState<"overview" | "stats">("overview");
+  const [tab, setTab] = useState<"overview" | "stats" | "words">("overview");
+  const [copiedShare, setCopiedShare] = useState(false);
   const isSpectator = !currentPlayer;
   const currentPlayerId = currentPlayer?.id ?? null;
   const isMultiPlayer = roomState.players.length > 2;
@@ -93,6 +96,46 @@ export function GameOverModal({
     (best, cur) => (!best || cur.score > best.score ? cur : best),
     null as (typeof roomState.wordChain)[number] | null
   );
+
+  const handleShareMatch = async () => {
+    const shareUrl = window.location.origin;
+    const scoreLine = isMultiPlayer
+      ? rankedPlayers.map((p, idx) => `#${idx + 1} ${p.name} (${p.score})`).join(" • ")
+      : `${leftPlayer.name} ${myScore} – ${oppScore} ${rightPlayer?.name || "Opponent"}`;
+
+    const headline = isSpectator
+      ? `👀 Watched a crazy Word Antakshari match!`
+      : isWinner
+      ? `🏆 Won my Word Antakshari match!`
+      : isTie
+      ? `🤝 Tied a thriller on Word Antakshari!`
+      : `⚡ Just played a fast ${minutes}m Word Antakshari duel!`;
+
+    const text =
+      `${headline}\n` +
+      `📊 ${scoreLine}\n` +
+      `🔗 Chain: ${roomState.wordChain.length} words` +
+      (highestScoringWord
+        ? ` • Best word: ${highestScoringWord.word.toUpperCase()} (+${highestScoringWord.score})`
+        : "") +
+      `\n\nThink you can beat me? Play now 👉 ${shareUrl}`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Word Antakshari Result", text, url: shareUrl });
+        return;
+      } catch {
+        // Fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2200);
+    } catch {
+      // Ignore
+    }
+  };
 
   const MULTI_CHART_COLORS = ["#38BDF8", "#2EE59D", "#A78BFA", "#FBBF24"];
   const analysisPlayers: AnalysisPlayer[] = isMultiPlayer
@@ -179,8 +222,8 @@ export function GameOverModal({
             : `Lost the ${minutes}-min match by ${scoreDiff} ${scoreDiff === 1 ? "pt" : "pts"}`}
         </p>
 
-        {/* Overview / Statistics Tab Switcher */}
-        <div className="mt-3 grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/45 p-1 text-xs font-bold">
+        {/* Overview / Statistics / Words Tab Switcher */}
+        <div className="mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/45 p-1 text-xs font-bold">
           <button
             type="button"
             onClick={() => setTab("overview")}
@@ -201,11 +244,56 @@ export function GameOverModal({
                 : "text-white/50 hover:text-white"
             }`}
           >
-            Statistics 📊
+            Stats 📊
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("words")}
+            className={`rounded-xl py-1.5 transition ${
+              tab === "words"
+                ? "bg-white/[0.12] text-[#7BFFC8]"
+                : "text-white/50 hover:text-white"
+            }`}
+          >
+            Words ({roomState.wordChain.length})
           </button>
         </div>
 
-        {tab === "stats" ? (
+        {tab === "words" ? (
+          <div className="my-3.5 max-h-[260px] space-y-1.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/40 p-2.5 text-left text-xs">
+            {roomState.wordChain.length === 0 ? (
+              <p className="py-6 text-center text-white/50">No words were played in this match.</p>
+            ) : (
+              roomState.wordChain.map((entry, idx) => {
+                const isMine = Boolean(currentPlayerId && entry.playerId === currentPlayerId);
+                return (
+                  <div
+                    key={`${entry.word}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#111A18] px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-[10px] text-white/40 mr-1.5">
+                        #{idx + 1}
+                      </span>
+                      <span className="font-bold text-white">{entry.word}</span>
+                      <span
+                        className={`ml-1.5 text-[10px] font-semibold ${
+                          isMine ? "text-sky-300" : "text-emerald-300"
+                        }`}
+                      >
+                        • {isMine ? "You" : entry.playerName}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] font-black text-[#7BFFC8]">
+                      +{entry.score}
+                      {(entry.speedBonus || 0) > 0 ? " ⚡" : ""}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : tab === "stats" ? (
           <div className="my-3.5">
             <MatchAnalysisChart
               players={analysisPlayers}
@@ -415,6 +503,13 @@ export function GameOverModal({
               >
                 Back to Lobby
               </button>
+              <button
+                onClick={() => void handleShareMatch()}
+                type="button"
+                className="w-full rounded-xl border border-white/15 bg-white/[0.05] py-2.5 text-xs font-bold text-white/85 transition hover:bg-white/[0.1]"
+              >
+                {copiedShare ? "Copied Match Card ✓" : "🚀 Share Match Highlights"}
+              </button>
               <p className="text-[11px] font-medium text-white/50">
                 Stay here if players rematch — next match will stream live automatically.
               </p>
@@ -428,14 +523,33 @@ export function GameOverModal({
               >
                 Play Rematch ({minutes} Min) 🔄
               </button>
-              <button
-                onClick={onLeaveRoom}
-                type="button"
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 text-xs font-bold text-white/70 transition hover:bg-white/[0.08] hover:text-white"
-              >
-                Back to Lobby
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => void handleShareMatch()}
+                  type="button"
+                  className="rounded-xl border border-[#2EE59D]/35 bg-[#2EE59D]/10 py-2.5 text-xs font-bold text-[#7BFFC8] transition hover:bg-[#2EE59D]/20"
+                >
+                  {copiedShare ? "Copied ✓" : "🚀 Challenge / Share"}
+                </button>
+                <button
+                  onClick={onLeaveRoom}
+                  type="button"
+                  className="rounded-xl border border-white/10 bg-white/[0.04] py-2.5 text-xs font-bold text-white/70 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  Back to Lobby
+                </button>
+              </div>
             </>
+          )}
+
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="mx-auto mt-1 block text-[11px] font-semibold text-white/45 transition hover:text-[#7BFFC8]"
+            >
+              💬 Spot a bug or missing word? Give Feedback
+            </button>
           )}
         </div>
       </div>

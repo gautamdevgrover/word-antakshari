@@ -109,6 +109,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const [quickMatchSearching, setQuickMatchSearching] = useState(false);
   const [quickMatchQueuedAt, setQuickMatchQueuedAt] = useState<number | null>(null);
   const [quickMatchWaitingCount, setQuickMatchWaitingCount] = useState(0);
+  const [onlinePlayers, setOnlinePlayers] = useState(1);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestChatMessage, setLatestChatMessage] = useState<ChatMessage | null>(null);
   const [latestSpectatorCheer, setLatestSpectatorCheer] = useState<SpectatorCheerEvent | null>(null);
@@ -362,6 +363,12 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
 
     socket.on("quickmatch:queue-count", ({ count }: { count: number }) => {
       setQuickMatchWaitingCount(typeof count === "number" ? Math.max(0, count) : 0);
+    });
+
+    socket.on("lobby:stats", ({ onlinePlayers: online }: { onlinePlayers: number }) => {
+      if (typeof online === "number") {
+        setOnlinePlayers(Math.max(1, online));
+      }
     });
 
     socket.on("invite:received", (invite: RoomInvitePayload) => {
@@ -790,6 +797,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     quickMatchSearching,
     quickMatchQueuedAt,
     quickMatchWaitingCount,
+    onlinePlayers,
     errorMessage,
     rejectedReason: rejectedEvent?.reason ?? null,
     rejectedId: rejectedEvent?.id ?? null,

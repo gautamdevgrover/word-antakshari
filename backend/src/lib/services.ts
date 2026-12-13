@@ -137,6 +137,54 @@ export async function ensureDatabaseSchema() {
   await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS "MatchParticipant_userId_matchId_idx" ON "MatchParticipant"("userId", "matchId");
   `);
+
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "dailyStreak" INTEGER NOT NULL DEFAULT 0;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "lastDailyDate" TEXT;
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "DailyChallengeEntry" (
+      "id" TEXT NOT NULL,
+      "userId" TEXT NOT NULL,
+      "dateKey" TEXT NOT NULL,
+      "seedWord" TEXT NOT NULL,
+      "score" INTEGER NOT NULL,
+      "wordsCount" INTEGER NOT NULL DEFAULT 0,
+      "longestWord" TEXT,
+      "wordsJson" JSONB,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "DailyChallengeEntry_pkey" PRIMARY KEY ("id"),
+      CONSTRAINT "DailyChallengeEntry_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    CREATE UNIQUE INDEX IF NOT EXISTS "DailyChallengeEntry_userId_dateKey_key" ON "DailyChallengeEntry"("userId", "dateKey");
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "DailyChallengeEntry_dateKey_score_idx" ON "DailyChallengeEntry"("dateKey", "score");
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "Feedback" (
+      "id" TEXT NOT NULL,
+      "userId" TEXT,
+      "category" TEXT NOT NULL DEFAULT 'general',
+      "message" TEXT NOT NULL,
+      "flaggedWord" TEXT,
+      "rating" INTEGER,
+      "context" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "Feedback_pkey" PRIMARY KEY ("id"),
+      CONSTRAINT "Feedback_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "Feedback_createdAt_idx" ON "Feedback"("createdAt");
+  `);
 }
 
 export async function connectServices() {

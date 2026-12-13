@@ -96,6 +96,8 @@ export function sanitizeUser(user: {
   longestWord: string | null;
   currentStreak: number;
   bestStreak: number;
+  dailyStreak?: number;
+  lastDailyDate?: string | null;
   lastSeenAt?: Date;
   createdAt?: Date;
 }): PublicUserProfile {
@@ -115,6 +117,8 @@ export function sanitizeUser(user: {
     longestWord: user.longestWord,
     currentStreak: user.currentStreak,
     bestStreak: user.bestStreak,
+    dailyStreak: user.dailyStreak ?? 0,
+    lastDailyDate: user.lastDailyDate ?? null,
     ...(user.lastSeenAt ? { lastSeenAt: user.lastSeenAt.toISOString() } : {}),
     ...(user.createdAt ? { createdAt: user.createdAt.toISOString() } : {}),
   };

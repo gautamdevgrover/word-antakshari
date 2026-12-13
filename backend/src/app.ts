@@ -1,7 +1,12 @@
 import dns from "node:dns";
 import express from "express";
+import { getLiveMatchSummaries } from "./lib/gameState.js";
+import { getOnlineUserCount } from "./lib/presence.js";
 import { prisma, redis } from "./lib/services.js";
 import { authRouter } from "./routes/auth.js";
+import { dailyRouter } from "./routes/daily.js";
+import { demoRouter } from "./routes/demo.js";
+import { feedbackRouter } from "./routes/feedback.js";
 import { friendsRouter } from "./routes/friends.js";
 import { roomsRouter } from "./routes/rooms.js";
 import { usersRouter } from "./routes/users.js";
@@ -19,6 +24,47 @@ app.use("/auth", authRouter);
 app.use("/users", usersRouter);
 app.use("/friends", friendsRouter);
 app.use("/rooms", roomsRouter);
+app.use("/daily", dailyRouter);
+app.use("/demo", demoRouter);
+app.use("/feedback", feedbackRouter);
+
+let cachedPublicStats: {
+  expiresAt: number;
+  totalMatchesPlayed: number;
+  totalPlayers: number;
+} | null = null;
+
+app.get("/stats/public", async (_req, res) => {
+  try {
+    const now = Date.now();
+    if (!cachedPublicStats || cachedPublicStats.expiresAt <= now) {
+      const [totalMatchesPlayed, totalPlayers] = await Promise.all([
+        prisma.match.count(),
+        prisma.user.count(),
+      ]);
+      cachedPublicStats = {
+        expiresAt: now + 15_000,
+        totalMatchesPlayed,
+        totalPlayers,
+      };
+    }
+    const liveMatches = await getLiveMatchSummaries().catch(() => []);
+    res.set("Cache-Control", "no-store").json({
+      onlinePlayers: getOnlineUserCount(),
+      liveMatches: liveMatches.length,
+      totalMatchesPlayed: cachedPublicStats.totalMatchesPlayed,
+      totalPlayers: cachedPublicStats.totalPlayers,
+    });
+  } catch (err) {
+    console.error("Failed to fetch public stats:", err);
+    res.json({
+      onlinePlayers: getOnlineUserCount(),
+      liveMatches: 0,
+      totalMatchesPlayed: 0,
+      totalPlayers: 0,
+    });
+  }
+});
 
 app.get("/health/live", (_req, res) => {
   res.json({ status: "ok", service: "backend" });

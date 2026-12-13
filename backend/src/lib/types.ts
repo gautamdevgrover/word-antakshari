@@ -38,6 +38,8 @@ export interface PublicUserProfile {
   longestWord: string | null;
   currentStreak: number;
   bestStreak: number;
+  dailyStreak?: number;
+  lastDailyDate?: string | null;
   lastSeenAt?: string;
   createdAt?: string;
 }

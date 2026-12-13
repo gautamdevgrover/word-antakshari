@@ -6,6 +6,7 @@ import { buildAvatarUrl, resolveUserFromCookieHeader } from "./lib/auth.js";
 import { getLiveMatchSummaries, getRoomState } from "./lib/gameState.js";
 import {
   addSpectator,
+  getOnlineUserCount,
   getRoomSpectatorCount,
   getRoomSpectators,
   getSpectatorForSocket,
@@ -190,6 +191,7 @@ export function attachRealtime(server: HttpServer) {
       });
       void emitLiveRoomsList(socket);
       emitQuickMatchCount(socket);
+      io.emit("lobby:stats", { onlinePlayers: getOnlineUserCount() });
     }
 
     const leaveSpectating = async () => {
@@ -934,6 +936,7 @@ export function attachRealtime(server: HttpServer) {
           if (becameOffline) {
             touchUserLastSeen(sessionUser.id, true);
             lastSeenWriteByUser.delete(sessionUser.id);
+            io.emit("lobby:stats", { onlinePlayers: getOnlineUserCount() });
           }
         }
         removeFromQuickMatchQueue(socket.id);
