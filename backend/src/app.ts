@@ -4,6 +4,7 @@ import { getLiveMatchSummaries } from "./lib/gameState.js";
 import { getOnlineUserCount } from "./lib/presence.js";
 import { prisma, redis } from "./lib/services.js";
 import { authRouter } from "./routes/auth.js";
+import { adminRouter } from "./routes/admin.js";
 import { dailyRouter } from "./routes/daily.js";
 import { demoRouter } from "./routes/demo.js";
 import { feedbackRouter } from "./routes/feedback.js";
@@ -21,6 +22,7 @@ app.use("/users/me/profile", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "16kb" }));
 
 app.use("/auth", authRouter);
+app.use("/admin", adminRouter);
 app.use("/users", usersRouter);
 app.use("/friends", friendsRouter);
 app.use("/rooms", roomsRouter);

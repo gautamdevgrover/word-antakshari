@@ -134,16 +134,25 @@ model DailyChallengeEntry {
 }
 
 model Feedback {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   userId      String?
-  category    String   @default("general")
+  category    String    @default("general")
   message     String
   flaggedWord String?
   rating      Int?
   context     String?
-  createdAt   DateTime @default(now())
+  status      String    @default("pending")
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
+  @@index([status, category])
+}
+
+model CustomWord {
+  word      String   @id
+  addedBy   String?
+  createdAt DateTime @default(now())
 }

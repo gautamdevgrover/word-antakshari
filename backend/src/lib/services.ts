@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { createClient } from "redis";
 import { PrismaClient } from "../generated/prisma/client.js";
 import { config } from "../config.js";
+import { addCustomWordsToDictionary } from "./dictionary.js";
 export const prisma = new PrismaClient({ adapter: new PrismaPg({
   connectionString: config.databaseUrl,
   connectionTimeoutMillis: 2000,
@@ -185,11 +186,38 @@ export async function ensureDatabaseSchema() {
   await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS "Feedback_createdAt_idx" ON "Feedback"("createdAt");
   `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "Feedback" ADD COLUMN IF NOT EXISTS "status" TEXT NOT NULL DEFAULT 'pending';
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "Feedback" ADD COLUMN IF NOT EXISTS "reviewedAt" TIMESTAMP(3);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "Feedback_status_category_idx" ON "Feedback"("status", "category");
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CustomWord" (
+      "word" TEXT NOT NULL,
+      "addedBy" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "CustomWord_pkey" PRIMARY KEY ("word")
+    );
+  `);
+}
+
+export async function loadCustomWordsIntoDictionary() {
+  const rows = await prisma.customWord.findMany({ select: { word: true } });
+  const loaded = addCustomWordsToDictionary(rows.map((r) => r.word));
+  if (loaded > 0) {
+    console.log(`Loaded ${loaded} custom dictionary word(s) from database.`);
+  }
 }
 
 export async function connectServices() {
   await prisma.$connect();
   await ensureDatabaseSchema();
+  await loadCustomWordsIntoDictionary();
   await redis.connect();
 }
 export async function disconnectServices() {

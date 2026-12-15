@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
+import { config } from "../config.js";
 import { prisma, redis } from "./services.js";
 import type { PublicUserProfile } from "./types.js";
+
+export function isAdminUsername(username: string): boolean {
+  return config.adminUsernames.has(username.trim().toLowerCase());
+}
 
 export const SESSION_COOKIE_NAME = "wa_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
@@ -119,6 +124,7 @@ export function sanitizeUser(user: {
     bestStreak: user.bestStreak,
     dailyStreak: user.dailyStreak ?? 0,
     lastDailyDate: user.lastDailyDate ?? null,
+    ...(isAdminUsername(user.username) ? { isAdmin: true } : {}),
     ...(user.lastSeenAt ? { lastSeenAt: user.lastSeenAt.toISOString() } : {}),
     ...(user.createdAt ? { createdAt: user.createdAt.toISOString() } : {}),
   };
@@ -242,6 +248,24 @@ export async function requireAuth(
   const user = await resolveUserFromCookieHeader(req.headers.cookie);
   if (!user) {
     res.status(401).json({ error: "Please log in to continue." });
+    return;
+  }
+  req.authUser = user;
+  next();
+}
+
+export async function requireAdmin(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const user = await resolveUserFromCookieHeader(req.headers.cookie);
+  if (!user) {
+    res.status(401).json({ error: "Please log in to continue." });
+    return;
+  }
+  if (!isAdminUsername(user.username)) {
+    res.status(403).json({ error: "Admin access required." });
     return;
   }
   req.authUser = user;

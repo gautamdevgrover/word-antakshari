@@ -5,12 +5,45 @@ const rawWords: string[] = require("an-array-of-english-words");
 
 export const MIN_WORD_LENGTH = 3;
 
-// Fast in-memory lookup set of all lowercase English words
-export const englishWordSet: Set<string> = new Set(
-  rawWords.map((w) => w.toLowerCase().trim()).filter((w) => w.length >= MIN_WORD_LENGTH && /^[a-z]+$/.test(w))
-);
+const BASE_WORDS = rawWords
+  .map((w) => w.toLowerCase().trim())
+  .filter((w) => w.length >= MIN_WORD_LENGTH && /^[a-z]+$/.test(w));
+
+// Core packaged dictionary set (never deleted at runtime)
+const baseEnglishWordSet: Set<string> = new Set(BASE_WORDS);
+
+// Fast in-memory lookup set of all lowercase English + admin-approved custom words
+export const englishWordSet: Set<string> = new Set(BASE_WORDS);
 
 let wordsByLetterCache: Map<string, string[]> | null = null;
+
+/**
+ * Adds admin-approved custom words to the in-memory dictionary and refreshes letter index cache.
+ */
+export function addCustomWordsToDictionary(words: string[]): number {
+  let added = 0;
+  for (const raw of words) {
+    const clean = raw.trim().toLowerCase();
+    if (clean.length >= MIN_WORD_LENGTH && /^[a-z]+$/.test(clean) && !englishWordSet.has(clean)) {
+      englishWordSet.add(clean);
+      added++;
+    }
+  }
+  if (added > 0) {
+    wordsByLetterCache = null;
+  }
+  return added;
+}
+
+/**
+ * Removes an admin-added custom word from the live dictionary (preserving core words).
+ */
+export function removeCustomWordFromDictionary(word: string): void {
+  const clean = word.trim().toLowerCase();
+  if (!baseEnglishWordSet.has(clean) && englishWordSet.delete(clean)) {
+    wordsByLetterCache = null;
+  }
+}
 
 /**
  * Lazily indexes dictionary words by starting letter for fast Bot word selection.

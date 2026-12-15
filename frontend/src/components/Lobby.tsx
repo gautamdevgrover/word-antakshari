@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { getPlayerRank } from "../lib/rank";
 import { unlockAudio } from "../lib/sound";
@@ -733,6 +734,18 @@ export function Lobby({
                   <span>💬</span>
                   <span>Feedback</span>
                 </button>
+              )}
+              {authUser?.isAdmin && (
+                <Link
+                  href="/admin"
+                  className={cx(
+                    "inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/25",
+                    FOCUS_RING
+                  )}
+                >
+                  <span>🛡️</span>
+                  <span>Admin</span>
+                </Link>
               )}
             </div>
 

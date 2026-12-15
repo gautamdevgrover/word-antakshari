@@ -40,6 +40,7 @@ export interface PublicUserProfile {
   bestStreak: number;
   dailyStreak?: number;
   lastDailyDate?: string | null;
+  isAdmin?: boolean;
   lastSeenAt?: string;
   createdAt?: string;
 }
