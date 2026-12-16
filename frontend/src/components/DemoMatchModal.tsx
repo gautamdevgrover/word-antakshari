@@ -46,7 +46,7 @@ export function DemoMatchModal({ onClose, onPromptSignIn }: DemoMatchModalProps)
   const [loading, setLoading] = useState(true);
   const [ended, setEnded] = useState(false);
   const [matchRemainingSec, setMatchRemainingSec] = useState(60);
-  const [turnRemainingSec, setTurnRemainingSec] = useState(11);
+  const [turnRemainingSec, setTurnRemainingSec] = useState(15);
   const [wordInput, setWordInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [wordError, setWordError] = useState<string | null>(null);

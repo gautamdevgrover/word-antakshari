@@ -69,11 +69,11 @@ export function RulesModal({ onClose }: RulesModalProps) {
         {/* Rules Breakdown */}
         <div className="mt-3 space-y-2 text-xs">
           <div className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
-            <WordTile ch="11" className="!h-8 !w-8 !text-xs shrink-0" lit />
+            <WordTile ch="15" className="!h-8 !w-8 !text-xs shrink-0" lit />
             <div>
-              <p className="font-bold text-white">11-Second Turn Clock</p>
+              <p className="font-bold text-white">15-Second Turn Clock</p>
               <p className="mt-0.5 text-white/60">
-                Miss your 11s turn and your opponent earns{" "}
+                Miss your 15s turn and your opponent earns{" "}
                 <strong className="text-amber-300">+5 bonus points</strong>, resetting to any word.
               </p>
             </div>

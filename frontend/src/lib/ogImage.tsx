@@ -48,7 +48,7 @@ export function renderOgImage() {
             <span>⚡ REAL-TIME WORD DUEL</span>
           </div>
           <div style={{ display: "flex", fontSize: 22, color: "rgba(255,255,255,0.6)", fontWeight: 600 }}>
-            11s Turns • Live Typing • Daily Sprint
+            15s Turns • Live Typing • Daily Sprint
           </div>
         </div>
 

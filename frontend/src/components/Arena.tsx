@@ -779,7 +779,7 @@ export function Arena({
     });
   };
 
-  const maxTurnTime = roomState.turnDurationSeconds || 11;
+  const maxTurnTime = roomState.turnDurationSeconds || 15;
   const turnPercent = Math.min(100, Math.max(0, (turnTimeLeft / maxTurnTime) * 100));
 
   const requiredLetter = roomState.requiredLetter
@@ -873,7 +873,7 @@ export function Arena({
       <div className="relative z-30 shrink-0 border-b border-white/10 bg-[#0A110F]/95 text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-xl">
         {/* Row 1: Compact Turn Ring | Match Clock | Spectators, Mute & Menu */}
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between border-b border-white/[0.08] px-2.5 py-1.5">
-          {/* Left: Compact 11s Turn Timer + Word Counter */}
+          {/* Left: Compact 15s Turn Timer + Word Counter */}
           <div className="flex items-center gap-2">
             <div className="relative flex h-7 w-7 items-center justify-center">
               <svg className="h-7 w-7 -rotate-90 transform" viewBox="0 0 36 36">

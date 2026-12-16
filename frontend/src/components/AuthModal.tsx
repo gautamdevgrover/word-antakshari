@@ -324,7 +324,7 @@ export function AuthModal({
 
               <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-semibold text-white/70 lg:justify-start lg:text-[11px]">
                 <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5">
-                  ⚡ 11s Turns
+                  ⚡ 15s Turns
                 </span>
                 <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5">
                   👀 Live Typing

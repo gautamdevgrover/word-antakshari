@@ -7,7 +7,7 @@ import { redis } from "../lib/services.js";
 export const demoRouter = Router();
 
 const DEMO_DURATION_MS = 60_000;
-const DEMO_TURN_MS = 11_000;
+const DEMO_TURN_MS = 15_000;
 
 interface DemoWordEntry {
   word: string;

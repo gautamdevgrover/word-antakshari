@@ -85,11 +85,11 @@ export interface RoomState {
   requiredLetter: string | null;
   lastWord: string | null;
   turnStartedAt?: number | null;
-  turnExpiresAt: number | null; // epoch ms for 11s turn
+  turnExpiresAt: number | null; // epoch ms for 15s turn
   matchDurationSeconds: number; // 180 (3m), 300 (5m), or 600 (10m)
   matchEndsAt: number | null; // epoch ms when match finishes
   readyPlayerIds?: string[];
-  turnDurationSeconds: number; // default 11
+  turnDurationSeconds: number; // default 15
   roundHistory: RoundResult[];
   wordChain: WordEntry[];
   lastEvent?: LastEvent | null;

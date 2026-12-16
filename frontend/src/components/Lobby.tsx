@@ -855,7 +855,7 @@ export function Lobby({
                         Finding an online opponent…
                       </h3>
                       <p className="mt-1 font-mono text-xs font-bold text-[#7BFFC8]">
-                        00:{String(searchElapsedSec % 60).padStart(2, "0")} • 1v1 • 3m • 11s/turn
+                        00:{String(searchElapsedSec % 60).padStart(2, "0")} • 1v1 • 3m • 15s/turn
                       </p>
 
                       {searchElapsedSec >= 8 && (
@@ -915,7 +915,7 @@ export function Lobby({
                               ⏱ 3 Min
                             </span>
                             <span className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1">
-                              ⚡ 11s Turn
+                              ⚡ 15s Turn
                             </span>
                             <span className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-1">
                               🚀 +4 Speed Bonus
