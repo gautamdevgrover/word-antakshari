@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import type { VoiceSignalPayload } from "../hooks/useGameSocket";
+import { useVoiceChat } from "../hooks/useVoiceChat";
 import {
   isSoundMuted,
   setSoundMuted,
@@ -128,6 +130,7 @@ interface ArenaProps {
   latestChatMessage: ChatMessage | null;
   latestSpectatorCheer?: SpectatorCheerEvent | null;
   typingDrafts: Record<string, string>;
+  peerMicStates?: Record<string, boolean>;
   onSubmitWord: (word: string) => void;
   onTypingChange: (isTyping: boolean, draft?: string) => void;
   onSendQuickChat: (text: string) => void;
@@ -137,6 +140,11 @@ interface ArenaProps {
   onQuitMatch: () => void;
   onLeaveSpectate?: () => void;
   onClearRejectedReason: () => void;
+  onSendVoiceState?: (isMicOn: boolean) => void;
+  onSendVoiceSignal?: (targetPlayerId: string, signal: VoiceSignalPayload) => void;
+  onSetVoiceSignalHandler?: (
+    handler: ((fromPlayerId: string, signal: VoiceSignalPayload) => void) | null
+  ) => void;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -156,6 +164,7 @@ export function Arena({
   latestChatMessage,
   latestSpectatorCheer,
   typingDrafts,
+  peerMicStates = {},
   onSubmitWord,
   onTypingChange,
   onSendQuickChat,
@@ -165,6 +174,9 @@ export function Arena({
   onQuitMatch,
   onLeaveSpectate,
   onClearRejectedReason,
+  onSendVoiceState,
+  onSendVoiceSignal,
+  onSetVoiceSignalHandler,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
   const [caretPos, setCaretPos] = useState(0);
@@ -218,6 +230,38 @@ export function Arena({
   const isSpectator = !currentPlayer;
   const currentPlayerId = currentPlayer?.id ?? null;
   const isMyTurn = Boolean(currentPlayerId) && roomState.currentTurnPlayerId === currentPlayerId;
+  const humanPlayersCount = roomState.players.filter((p) => !p.isBot && !p.forfeited).length;
+  const hasVoiceChat = Boolean(
+    !isSpectator &&
+      currentPlayer &&
+      !currentPlayer.isBot &&
+      !currentPlayer.forfeited &&
+      humanPlayersCount >= 2 &&
+      onSendVoiceState &&
+      onSendVoiceSignal &&
+      onSetVoiceSignalHandler
+  );
+
+  const {
+    isMicOn,
+    isSpeakerMuted,
+    micBusy,
+    voiceError,
+    autoplayBlocked,
+    peerMicStates: voiceMicStates,
+    speakingByPlayer,
+    toggleMic,
+    toggleSpeaker,
+    retryAudioPlayback,
+  } = useVoiceChat({
+    enabled: hasVoiceChat,
+    myPlayerId: currentPlayerId,
+    players: roomState.players,
+    peerMicStates,
+    sendVoiceState: onSendVoiceState || (() => {}),
+    sendVoiceSignal: onSendVoiceSignal || (() => {}),
+    setVoiceSignalHandler: onSetVoiceSignalHandler || (() => {}),
+  });
   const isMultiPlayer = roomState.players.length > 2;
   const rightSidePlayerId = currentPlayerId ?? (!isMultiPlayer ? roomState.players[1]?.id ?? null : null);
   const opponent = currentPlayerId
@@ -956,6 +1000,77 @@ export function Arena({
                 </ul>
               </div>
             )}
+            {hasVoiceChat && (
+              <>
+                <button
+                  type="button"
+                  disabled={micBusy}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => void toggleMic()}
+                  aria-label={isMicOn ? "Mute microphone" : "Unmute microphone"}
+                  title={isMicOn ? "Mic ON (tap to mute)" : "Mic OFF (tap to talk)"}
+                  className={`flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition active:scale-90 disabled:opacity-50 ${
+                    isMicOn
+                      ? speakingByPlayer[currentPlayerId || ""]
+                        ? "border-[#7BFFC8] bg-[#2EE59D] text-[#04140D] shadow-[0_0_12px_rgba(46,229,157,0.65)] animate-pulse"
+                        : "border-[#2EE59D]/70 bg-[#2EE59D]/20 text-[#7BFFC8]"
+                      : "border-white/15 bg-white/[0.05] text-white/70 hover:bg-white/10"
+                  }`}
+                >
+                  {isMicOn ? (
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                      <line x1="12" x2="12" y1="19" y2="22" />
+                    </svg>
+                  ) : (
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <line x1="2" x2="22" y1="2" y2="22" />
+                      <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
+                      <path d="M5 10v2a7 7 0 0 0 12 5" />
+                      <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+                      <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+                      <line x1="12" x2="12" y1="19" y2="22" />
+                    </svg>
+                  )}
+                  <span className="hidden sm:inline">{isMicOn ? "Mic" : "Muted"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={toggleSpeaker}
+                  aria-label={isSpeakerMuted ? "Unmute players voice" : "Mute players voice"}
+                  title={isSpeakerMuted ? "Voice Speaker OFF" : "Voice Speaker ON"}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full border text-[11px] transition active:scale-90 ${
+                    isSpeakerMuted
+                      ? "border-rose-400/50 bg-rose-500/20 text-rose-300"
+                      : "border-white/15 bg-white/[0.05] text-white/80 hover:bg-white/10"
+                  }`}
+                >
+                  {isSpeakerMuted ? "🎧✕" : "🎧"}
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onPointerDown={(e) => e.preventDefault()}
@@ -1065,6 +1180,9 @@ export function Arena({
                 ? "right-3"
                 : "left-1/2 -translate-x-1/2";
 
+            const pHasMic = Boolean(voiceMicStates[p.id]);
+            const pIsSpeaking = Boolean(speakingByPlayer[p.id]) && pHasMic;
+
             return (
               <div
                 key={p.id}
@@ -1074,7 +1192,7 @@ export function Arena({
                     : pHasTurn
                     ? activeCardClass
                     : "border-white/10 bg-white/[0.04] opacity-80"
-                }`}
+                } ${pIsSpeaking ? "ring-2 ring-[#2EE59D]/80" : ""}`}
               >
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -1116,6 +1234,16 @@ export function Arena({
                     </span>
                   ) : (
                     <span className="text-[9px] font-medium text-white/40">Wait</span>
+                  )}
+
+                  {pHasMic && !p.forfeited && (
+                    <span
+                      className={`shrink-0 text-[9px] font-black ${
+                        pIsSpeaking ? "text-[#7BFFC8] animate-pulse" : "text-emerald-300/80"
+                      }`}
+                    >
+                      {pIsSpeaking ? "🎙️ Speaking" : "🎙️"}
+                    </span>
                   )}
                 </div>
 
@@ -1165,11 +1293,26 @@ export function Arena({
       {/* 2. ROOMY DARK ARCADE WORD STREAM + FLOATING OVERLAYS */}
       <div className="relative flex flex-1 min-h-0 flex-col">
         {/* Non-blocking Floating Status Banners (never cover scrolled words or get stuck) */}
-        {(eventBanner || speedBonusBanner || !isConnected) && (
+        {(eventBanner || speedBonusBanner || voiceError || autoplayBlocked || !isConnected) && (
           <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex flex-col items-center gap-1.5 px-3">
             {!isConnected && (
               <div className="max-w-xs rounded-full bg-rose-600/95 px-3 py-1 text-center text-[11px] font-bold text-white shadow-lg backdrop-blur-md animate-pulse">
                 🔄 Connection lost — reconnecting...
+              </div>
+            )}
+            {autoplayBlocked && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={retryAudioPlayback}
+                className="pointer-events-auto max-w-xs rounded-full border border-[#7BFFC8]/60 bg-[#0D1513]/95 px-3.5 py-1 text-center text-[11px] font-extrabold text-[#7BFFC8] shadow-lg backdrop-blur-md animate-bounce"
+              >
+                🎧 Opponent mic is live — Tap to enable audio
+              </button>
+            )}
+            {voiceError && (
+              <div className="max-w-xs rounded-full border border-rose-400/50 bg-rose-600/95 px-3.5 py-1 text-center text-[11px] font-bold text-white shadow-lg backdrop-blur-md animate-pop-in">
+                🎙️ {voiceError}
               </div>
             )}
             {eventBanner && (

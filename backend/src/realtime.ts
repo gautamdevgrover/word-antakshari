@@ -85,7 +85,7 @@ export function attachRealtime(server: HttpServer) {
     allowRequest: (request, callback) => {
       callback(null, isAllowedOrigin(request.headers.origin, request.headers.host));
     },
-    maxHttpBufferSize: 16 * 1024,
+    maxHttpBufferSize: 32 * 1024,
   });
 
   const lastBroadcastStatusByRoom = new Map<string, RoomState["status"]>();
@@ -929,6 +929,75 @@ export function attachRealtime(server: HttpServer) {
       }
     );
 
+    socket.on(
+      "voice:state",
+      async ({ roomCode, isMicOn }: { roomCode: string; isMicOn: boolean }) => {
+        try {
+          if (typeof roomCode !== "string") return;
+          const room = await getRoomState(roomCode.trim().toUpperCase());
+          if (!room || room.status === "waiting") return;
+
+          const sender =
+            room.players.find((p) => p.socketId === socket.id) ||
+            (authUser ? room.players.find((p) => p.userId === authUser.id) : undefined);
+          if (!sender || sender.isBot || sender.forfeited) return;
+
+          if (!socket.rooms.has(room.roomCode)) {
+            socket.join(room.roomCode);
+          }
+
+          io.to(room.roomCode).emit("voice:state", {
+            playerId: sender.id,
+            isMicOn: Boolean(isMicOn),
+          });
+        } catch (err) {
+          console.error("Error handling voice state:", err);
+        }
+      }
+    );
+
+    socket.on(
+      "voice:signal",
+      async ({
+        roomCode,
+        targetPlayerId,
+        signal,
+      }: {
+        roomCode: string;
+        targetPlayerId: string;
+        signal: {
+          type?: string;
+          sdp?: string;
+          candidate?: Record<string, unknown>;
+        };
+      }) => {
+        try {
+          if (typeof roomCode !== "string" || typeof targetPlayerId !== "string" || !signal) {
+            return;
+          }
+          const room = await getRoomState(roomCode.trim().toUpperCase());
+          if (!room || room.status === "waiting") return;
+
+          const sender =
+            room.players.find((p) => p.socketId === socket.id) ||
+            (authUser ? room.players.find((p) => p.userId === authUser.id) : undefined);
+          if (!sender || sender.isBot || sender.forfeited) return;
+
+          const target = room.players.find(
+            (p) => p.id === targetPlayerId && !p.isBot && !p.forfeited && p.connected && p.socketId
+          );
+          if (!target || target.id === sender.id) return;
+
+          io.to(target.socketId).emit("voice:signal", {
+            fromPlayerId: sender.id,
+            signal,
+          });
+        } catch (err) {
+          console.error("Error relaying voice signal:", err);
+        }
+      }
+    );
+
     socket.on("disconnect", async () => {
       try {
         if (sessionUser) {
@@ -949,6 +1018,10 @@ export function attachRealtime(server: HttpServer) {
               playerId: disconnectedPlayer.id,
               isTyping: false,
               draft: "",
+            });
+            socket.to(room.roomCode).emit("voice:state", {
+              playerId: disconnectedPlayer.id,
+              isMicOn: false,
             });
           }
           if (room.isSoloBot || room.players.some((p) => p.isBot)) {

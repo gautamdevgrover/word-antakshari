@@ -91,6 +91,12 @@ function clearSpectateSession(): void {
   }
 }
 
+export interface VoiceSignalPayload {
+  type: "offer" | "answer" | "candidate";
+  sdp?: string;
+  candidate?: RTCIceCandidateInit;
+}
+
 export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
@@ -100,6 +106,9 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   onMatchEndedRef.current = onMatchEnded;
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const autoRestoringSpectateRef = useRef(false);
+  const voiceSignalHandlerRef = useRef<
+    ((fromPlayerId: string, signal: VoiceSignalPayload) => void) | null
+  >(null);
 
   const [isConnected, setIsConnected] = useState(false);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
@@ -115,6 +124,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
   const [latestSpectatorCheer, setLatestSpectatorCheer] = useState<SpectatorCheerEvent | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<RoomInvitePayload | null>(null);
   const [typingDrafts, setTypingDrafts] = useState<Record<string, string>>({});
+  const [peerMicStates, setPeerMicStates] = useState<Record<string, boolean>>({});
   const [rejectedEvent, setRejectedEvent] = useState<{ reason: string; id: number } | null>(null);
   const [lastAcceptedWord, setLastAcceptedWord] = useState<{
     word: string;
@@ -481,6 +491,20 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       setRejectedEvent({ reason, id: Date.now() + Math.random() });
     });
 
+    socket.on("voice:state", ({ playerId, isMicOn }: { playerId: string; isMicOn: boolean }) => {
+      setPeerMicStates((prev) => ({
+        ...prev,
+        [playerId]: Boolean(isMicOn),
+      }));
+    });
+
+    socket.on(
+      "voice:signal",
+      ({ fromPlayerId, signal }: { fromPlayerId: string; signal: VoiceSignalPayload }) => {
+        voiceSignalHandlerRef.current?.(fromPlayerId, signal);
+      }
+    );
+
     socket.on("game:error", ({ message }: { message: string }) => {
       if (autoRestoringSpectateRef.current) {
         autoRestoringSpectateRef.current = false;
@@ -637,6 +661,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     setCurrentPlayer(null);
     setLatestChatMessage(null);
     clearOpponentTyping();
+    setPeerMicStates({});
     setErrorMessage(null);
     setRejectedEvent(null);
     setLastAcceptedWord(null);
@@ -735,6 +760,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     setCurrentPlayer(null);
     setLatestChatMessage(null);
     clearOpponentTyping();
+    setPeerMicStates({});
     setErrorMessage(null);
     setRejectedEvent(null);
     setLastAcceptedWord(null);
@@ -788,6 +814,36 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     setRejectedEvent(null);
   }, []);
 
+  const sendVoiceState = useCallback(
+    (isMicOn: boolean) => {
+      if (!socketRef.current || !roomState) return;
+      socketRef.current.emit("voice:state", {
+        roomCode: roomState.roomCode,
+        isMicOn,
+      });
+    },
+    [roomState]
+  );
+
+  const sendVoiceSignal = useCallback(
+    (targetPlayerId: string, signal: VoiceSignalPayload) => {
+      if (!socketRef.current || !roomState) return;
+      socketRef.current.emit("voice:signal", {
+        roomCode: roomState.roomCode,
+        targetPlayerId,
+        signal,
+      });
+    },
+    [roomState]
+  );
+
+  const setVoiceSignalHandler = useCallback(
+    (handler: ((fromPlayerId: string, signal: VoiceSignalPayload) => void) | null) => {
+      voiceSignalHandlerRef.current = handler;
+    },
+    []
+  );
+
   return {
     isConnected,
     roomState,
@@ -806,6 +862,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     latestSpectatorCheer,
     incomingInvite,
     typingDrafts,
+    peerMicStates,
     createRoom,
     createBotRoom,
     updateMatchDuration,
@@ -832,5 +889,8 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
     reconnectSocket,
     leaveRoom,
     clearRejectedReason,
+    sendVoiceState,
+    sendVoiceSignal,
+    setVoiceSignalHandler,
   };
 }

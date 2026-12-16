@@ -86,6 +86,7 @@ export default function Home() {
     latestSpectatorCheer,
     incomingInvite,
     typingDrafts,
+    peerMicStates,
     createRoom,
     createBotRoom,
     updateMatchDuration,
@@ -112,6 +113,9 @@ export default function Home() {
     reconnectSocket,
     leaveRoom,
     clearRejectedReason,
+    sendVoiceState,
+    sendVoiceSignal,
+    setVoiceSignalHandler,
   } = useGameSocket(Boolean(user), () => {
     void refreshUserRef.current();
   });
@@ -291,6 +295,7 @@ export default function Home() {
             latestChatMessage={latestChatMessage}
             latestSpectatorCheer={latestSpectatorCheer}
             typingDrafts={typingDrafts}
+            peerMicStates={peerMicStates}
             onSubmitWord={submitWord}
             onTypingChange={emitTyping}
             onSendQuickChat={sendQuickChat}
@@ -300,6 +305,9 @@ export default function Home() {
             onQuitMatch={quitMatch}
             onLeaveSpectate={leaveSpectate}
             onClearRejectedReason={clearRejectedReason}
+            onSendVoiceState={sendVoiceState}
+            onSendVoiceSignal={sendVoiceSignal}
+            onSetVoiceSignalHandler={setVoiceSignalHandler}
           />
 
           {roomState?.status === "game_over" && (
