@@ -145,6 +145,10 @@ interface ArenaProps {
   onSetVoiceSignalHandler?: (
     handler: ((fromPlayerId: string, signal: VoiceSignalPayload) => void) | null
   ) => void;
+  onSendVoiceAudio?: (pcm: ArrayBuffer) => void;
+  onSetVoiceAudioHandler?: (
+    handler: ((fromPlayerId: string, pcm: ArrayBuffer | Uint8Array) => void) | null
+  ) => void;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -177,6 +181,8 @@ export function Arena({
   onSendVoiceState,
   onSendVoiceSignal,
   onSetVoiceSignalHandler,
+  onSendVoiceAudio,
+  onSetVoiceAudioHandler,
 }: ArenaProps) {
   const [wordInput, setWordInput] = useState("");
   const [caretPos, setCaretPos] = useState(0);
@@ -261,6 +267,8 @@ export function Arena({
     sendVoiceState: onSendVoiceState || (() => {}),
     sendVoiceSignal: onSendVoiceSignal || (() => {}),
     setVoiceSignalHandler: onSetVoiceSignalHandler || (() => {}),
+    sendVoiceAudio: onSendVoiceAudio || (() => {}),
+    setVoiceAudioHandler: onSetVoiceAudioHandler || (() => {}),
   });
   const isMultiPlayer = roomState.players.length > 2;
   const rightSidePlayerId = currentPlayerId ?? (!isMultiPlayer ? roomState.players[1]?.id ?? null : null);
@@ -843,7 +851,10 @@ export function Arena({
 
   return (
     <div
-      onPointerDown={() => unlockAudio()}
+      onPointerDown={() => {
+        unlockAudio();
+        if (hasVoiceChat) retryAudioPlayback();
+      }}
       onCopy={(e) => {
         if (!isSpectator) e.preventDefault();
       }}

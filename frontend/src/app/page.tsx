@@ -116,6 +116,8 @@ export default function Home() {
     sendVoiceState,
     sendVoiceSignal,
     setVoiceSignalHandler,
+    sendVoiceAudio,
+    setVoiceAudioHandler,
   } = useGameSocket(
     Boolean(user),
     () => {
@@ -312,6 +314,8 @@ export default function Home() {
             onSendVoiceState={sendVoiceState}
             onSendVoiceSignal={sendVoiceSignal}
             onSetVoiceSignalHandler={setVoiceSignalHandler}
+            onSendVoiceAudio={sendVoiceAudio}
+            onSetVoiceAudioHandler={setVoiceAudioHandler}
           />
 
           {roomState?.status === "game_over" && (

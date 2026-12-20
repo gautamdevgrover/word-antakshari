@@ -113,6 +113,9 @@ export function useGameSocket(
   const voiceSignalHandlerRef = useRef<
     ((fromPlayerId: string, signal: VoiceSignalPayload) => void) | null
   >(null);
+  const voiceAudioHandlerRef = useRef<
+    ((fromPlayerId: string, pcm: ArrayBuffer | Uint8Array) => void) | null
+  >(null);
 
   const [isConnected, setIsConnected] = useState(false);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
@@ -512,6 +515,13 @@ export function useGameSocket(
       }
     );
 
+    socket.on(
+      "voice:audio",
+      ({ fromPlayerId, pcm }: { fromPlayerId: string; pcm: ArrayBuffer | Uint8Array }) => {
+        voiceAudioHandlerRef.current?.(fromPlayerId, pcm);
+      }
+    );
+
     socket.on("game:error", ({ message }: { message: string }) => {
       if (autoRestoringSpectateRef.current) {
         autoRestoringSpectateRef.current = false;
@@ -851,6 +861,24 @@ export function useGameSocket(
     []
   );
 
+  const sendVoiceAudio = useCallback(
+    (pcm: ArrayBuffer) => {
+      if (!socketRef.current || !roomState) return;
+      socketRef.current.emit("voice:audio", {
+        roomCode: roomState.roomCode,
+        pcm,
+      });
+    },
+    [roomState]
+  );
+
+  const setVoiceAudioHandler = useCallback(
+    (handler: ((fromPlayerId: string, pcm: ArrayBuffer | Uint8Array) => void) | null) => {
+      voiceAudioHandlerRef.current = handler;
+    },
+    []
+  );
+
   return {
     isConnected,
     roomState,
@@ -899,5 +927,7 @@ export function useGameSocket(
     sendVoiceState,
     sendVoiceSignal,
     setVoiceSignalHandler,
+    sendVoiceAudio,
+    setVoiceAudioHandler,
   };
 }

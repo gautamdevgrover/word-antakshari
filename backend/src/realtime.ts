@@ -178,6 +178,8 @@ export function attachRealtime(server: HttpServer) {
     let lastChatAt = 0;
     let lastWordSubmitAt = 0;
     let lastCheerAt = 0;
+    let lastVoiceAudioAt = 0;
+    let activeVoiceMeta: { roomCode: string; playerId: string } | null = null;
 
     const rawSocketToken =
       typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : undefined;
@@ -959,6 +961,7 @@ export function attachRealtime(server: HttpServer) {
           if (!socket.rooms.has(room.roomCode)) {
             socket.join(room.roomCode);
           }
+          activeVoiceMeta = { roomCode: room.roomCode, playerId: sender.id };
 
           io.to(room.roomCode).emit("voice:state", {
             playerId: sender.id,
@@ -966,6 +969,52 @@ export function attachRealtime(server: HttpServer) {
           });
         } catch (err) {
           console.error("Error handling voice state:", err);
+        }
+      }
+    );
+
+    socket.on(
+      "voice:audio",
+      async ({ roomCode, pcm }: { roomCode: string; pcm: unknown }) => {
+        try {
+          const now = Date.now();
+          if (now - lastVoiceAudioAt < 65) return; // cap at ~15 chunks/sec max
+          if (typeof roomCode !== "string") return;
+          const cleanCode = roomCode.trim().toUpperCase();
+
+          let byteLength = 0;
+          if (Buffer.isBuffer(pcm)) {
+            byteLength = pcm.byteLength;
+          } else if (pcm instanceof ArrayBuffer) {
+            byteLength = pcm.byteLength;
+          } else if (ArrayBuffer.isView(pcm)) {
+            byteLength = pcm.byteLength;
+          } else {
+            return;
+          }
+          if (byteLength === 0 || byteLength > 16_384) return;
+
+          if (!activeVoiceMeta || activeVoiceMeta.roomCode !== cleanCode) {
+            const room = await getRoomState(cleanCode);
+            if (!room || room.status === "waiting") return;
+            const sender =
+              room.players.find((p) => p.socketId === socket.id) ||
+              (authUser ? room.players.find((p) => p.userId === authUser.id) : undefined);
+            if (!sender || sender.isBot || sender.forfeited) return;
+            activeVoiceMeta = { roomCode: room.roomCode, playerId: sender.id };
+          }
+
+          if (!socket.rooms.has(activeVoiceMeta.roomCode)) {
+            socket.join(activeVoiceMeta.roomCode);
+          }
+
+          lastVoiceAudioAt = now;
+          socket.to(activeVoiceMeta.roomCode).emit("voice:audio", {
+            fromPlayerId: activeVoiceMeta.playerId,
+            pcm,
+          });
+        } catch (err) {
+          console.error("Error relaying voice audio:", err);
         }
       }
     );
