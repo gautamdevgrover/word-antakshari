@@ -67,7 +67,7 @@ done
 if [ "$READY" -ne 1 ]; then
   echo "ERROR: Deployment started containers, but healthcheck failed at $HEALTH_URL"
   "${COMPOSE[@]}" ps
-  "${COMPOSE[@]}" logs --tail=60 backend frontend nginx || true
+  "${COMPOSE[@]}" logs --tail=60 backend nginx || true
   exit 1
 fi
 
