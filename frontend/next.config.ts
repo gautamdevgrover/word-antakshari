@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
-  output: "standalone",
+  ...(process.env.VERCEL ? {} : { output: "standalone" }),
   poweredByHeader: false,
   async rewrites() {
     const backendOrigin = process.env.BACKEND_ORIGIN?.trim().replace(/\/+$/, "");
