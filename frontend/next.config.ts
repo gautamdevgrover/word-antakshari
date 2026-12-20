@@ -1,3 +1,18 @@
 import type { NextConfig } from "next";
-const config: NextConfig = { output: "standalone", poweredByHeader: false };
+
+const config: NextConfig = {
+  output: "standalone",
+  poweredByHeader: false,
+  async rewrites() {
+    const backendOrigin = process.env.BACKEND_ORIGIN?.trim().replace(/\/+$/, "");
+    if (!backendOrigin) return [];
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendOrigin}/api/:path*`,
+      },
+    ];
+  },
+};
+
 export default config;

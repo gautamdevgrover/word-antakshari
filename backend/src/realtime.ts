@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { Server, Socket } from "socket.io";
 import { config } from "./config.js";
-import { buildAvatarUrl, resolveUserFromCookieHeader } from "./lib/auth.js";
+import {
+  buildAvatarUrl,
+  resolveUserFromCookieHeader,
+  resolveUserFromSocketToken,
+} from "./lib/auth.js";
 import { getLiveMatchSummaries, getRoomState } from "./lib/gameState.js";
 import {
   addSpectator,
@@ -58,6 +62,11 @@ export function isAllowedOrigin(origin: string | undefined, hostHeader?: string)
       return true;
     }
 
+    // Vercel frontend deployments (production & preview links)
+    if (url.protocol === "https:" && url.hostname.endsWith(".vercel.app")) {
+      return true;
+    }
+
     // Local network IPs for phones playing over Wi-Fi (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
     const hostname = url.hostname;
     if (
@@ -80,6 +89,7 @@ export function attachRealtime(server: HttpServer) {
       origin: (requestOrigin, callback) => {
         callback(null, isAllowedOrigin(requestOrigin));
       },
+      credentials: true,
       methods: ["GET", "POST"],
     },
     allowRequest: (request, callback) => {
@@ -169,9 +179,13 @@ export function attachRealtime(server: HttpServer) {
     let lastWordSubmitAt = 0;
     let lastCheerAt = 0;
 
-    const sessionUser = await resolveUserFromCookieHeader(socket.handshake.headers.cookie).catch(
-      () => null
-    );
+    const rawSocketToken =
+      typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : undefined;
+    const sessionUser =
+      (await resolveUserFromCookieHeader(socket.handshake.headers.cookie).catch(() => null)) ||
+      (rawSocketToken
+        ? await resolveUserFromSocketToken(rawSocketToken).catch(() => null)
+        : null);
     const authUser: RoomAuthUser | null = sessionUser
       ? {
           id: sessionUser.id,

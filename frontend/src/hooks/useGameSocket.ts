@@ -97,7 +97,11 @@ export interface VoiceSignalPayload {
   candidate?: RTCIceCandidateInit;
 }
 
-export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
+export function useGameSocket(
+  enabled: boolean,
+  onMatchEnded?: () => void,
+  socketToken?: string | null
+) {
   const socketRef = useRef<Socket | null>(null);
   const currentPlayerIdRef = useRef<string | null>(null);
   const currentRoomCodeRef = useRef<string | null>(null);
@@ -177,7 +181,10 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       return;
     }
 
-    const socket = io({
+    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL?.trim() || undefined;
+    const socket = io(socketUrl, {
+      withCredentials: true,
+      ...(socketToken ? { auth: { token: socketToken } } : {}),
       transports: ["websocket", "polling"],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -519,7 +526,7 @@ export function useGameSocket(enabled: boolean, onMatchEnded?: () => void) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [enabled, clearOpponentTyping]);
+  }, [enabled, socketToken, clearOpponentTyping]);
 
   const createRoom = useCallback(
     (

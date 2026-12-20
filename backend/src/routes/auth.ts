@@ -5,6 +5,7 @@ import {
   SESSION_COOKIE_NAME,
   clearSessionCookie,
   createSession,
+  createSocketToken,
   hashPassword,
   normalizeUsername,
   parseCookies,
@@ -106,8 +107,10 @@ async function generateUniqueUsername(name?: string, email?: string): Promise<st
 
 authRouter.get("/me", async (req, res) => {
   const user = await resolveUserFromCookieHeader(req.headers.cookie);
+  const socketToken = user ? await createSocketToken(user.id) : null;
   res.set("Cache-Control", "no-store").json({
     user,
+    socketToken,
     googleEnabled: isGoogleOAuthConfigured(),
   });
 });
@@ -152,7 +155,8 @@ authRouter.post("/signup", async (req, res) => {
 
     const token = await createSession(created.id);
     setSessionCookie(req, res, token);
-    res.status(201).json({ user: sanitizeUser(created) });
+    const socketToken = await createSocketToken(created.id);
+    res.status(201).json({ user: sanitizeUser(created), socketToken });
   } catch (err) {
     console.error("Signup error:", err);
     res.status(500).json({ error: "Could not create account. Please try again." });
@@ -192,7 +196,8 @@ authRouter.post("/login", async (req, res) => {
 
     const token = await createSession(user.id);
     setSessionCookie(req, res, token);
-    res.json({ user: sanitizeUser(user) });
+    const socketToken = await createSocketToken(user.id);
+    res.json({ user: sanitizeUser(user), socketToken });
   } catch (err) {
     console.error("Login error:", err);
     res.status(500).json({ error: "Login failed. Please try again." });

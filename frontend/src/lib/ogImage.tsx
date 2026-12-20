@@ -167,7 +167,11 @@ export function renderOgImage() {
           }}
         >
           <span>🔥 Built by Gautam Dev Grover</span>
-          <span style={{ color: "#7BFFC8", fontWeight: 700 }}>antakshari.gautamdevgrover.online</span>
+          <span style={{ color: "#7BFFC8", fontWeight: 700 }}>
+            {(process.env.NEXT_PUBLIC_APP_ORIGIN || "Word Antakshari • Play Live Online")
+              .replace(/^https?:\/\//, "")
+              .replace(/\/+$/, "")}
+          </span>
         </div>
       </div>
     ),

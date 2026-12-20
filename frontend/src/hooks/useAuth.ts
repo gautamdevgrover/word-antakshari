@@ -10,6 +10,7 @@ interface AuthResult {
 
 export function useAuth(onAuthSessionChanged?: () => void) {
   const [user, setUser] = useState<PublicUserProfile | null>(null);
+  const [socketToken, setSocketToken] = useState<string | null>(null);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -21,13 +22,16 @@ export function useAuth(onAuthSessionChanged?: () => void) {
       });
       if (!res.ok) {
         setUser(null);
+        setSocketToken(null);
         return;
       }
       const data = (await res.json()) as {
         user: PublicUserProfile | null;
+        socketToken?: string | null;
         googleEnabled?: boolean;
       };
       setUser(data.user || null);
+      setSocketToken(data.socketToken ?? null);
       if (typeof data.googleEnabled === "boolean") {
         setGoogleEnabled(data.googleEnabled);
       }
@@ -51,11 +55,16 @@ export function useAuth(onAuthSessionChanged?: () => void) {
           credentials: "include",
           body: JSON.stringify({ username, password }),
         });
-        const data = (await res.json()) as { user?: PublicUserProfile; error?: string };
+        const data = (await res.json()) as {
+          user?: PublicUserProfile;
+          socketToken?: string | null;
+          error?: string;
+        };
         if (!res.ok || !data.user) {
           return { ok: false, error: data.error || "Login failed." };
         }
         setUser(data.user);
+        setSocketToken(data.socketToken ?? null);
         onAuthSessionChanged?.();
         return { ok: true };
       } catch {
@@ -74,11 +83,16 @@ export function useAuth(onAuthSessionChanged?: () => void) {
           credentials: "include",
           body: JSON.stringify({ username, displayName, password }),
         });
-        const data = (await res.json()) as { user?: PublicUserProfile; error?: string };
+        const data = (await res.json()) as {
+          user?: PublicUserProfile;
+          socketToken?: string | null;
+          error?: string;
+        };
         if (!res.ok || !data.user) {
           return { ok: false, error: data.error || "Signup failed." };
         }
         setUser(data.user);
+        setSocketToken(data.socketToken ?? null);
         onAuthSessionChanged?.();
         return { ok: true };
       } catch {
@@ -98,6 +112,7 @@ export function useAuth(onAuthSessionChanged?: () => void) {
       // Ignore error
     } finally {
       setUser(null);
+      setSocketToken(null);
       onAuthSessionChanged?.();
     }
   }, [onAuthSessionChanged]);
@@ -108,6 +123,7 @@ export function useAuth(onAuthSessionChanged?: () => void) {
 
   return {
     user,
+    socketToken,
     googleEnabled,
     authLoading,
     login,

@@ -160,6 +160,31 @@ export async function createSession(userId: string): Promise<string> {
   return rawToken;
 }
 
+export async function createSocketToken(userId: string): Promise<string | null> {
+  try {
+    const rawToken = crypto.randomBytes(24).toString("base64url");
+    const tokenHash = hashToken(rawToken);
+    await redis.set(`sock_tok:${tokenHash}`, userId, { EX: 60 * 60 * 24 }).catch(() => {});
+    return rawToken;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveUserFromSocketToken(
+  rawToken: string | undefined
+): Promise<PublicUserProfile | null> {
+  if (!rawToken || typeof rawToken !== "string") return null;
+  try {
+    const userId = await redis.get(`sock_tok:${hashToken(rawToken)}`).catch(() => null);
+    if (!userId) return null;
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    return user ? sanitizeUser(user) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function revokeSession(rawToken: string | undefined): Promise<void> {
   if (!rawToken) return;
   const tokenHash = hashToken(rawToken);

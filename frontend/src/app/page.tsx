@@ -63,7 +63,7 @@ export default function Home() {
     }
   }, []);
 
-  const { user, googleEnabled, authLoading, login, signup, logout, refreshUser, updateProfileState } = useAuth(() => {
+  const { user, socketToken, googleEnabled, authLoading, login, signup, logout, refreshUser, updateProfileState } = useAuth(() => {
     reconnectRef.current();
   });
   refreshUserRef.current = refreshUser;
@@ -116,9 +116,13 @@ export default function Home() {
     sendVoiceState,
     sendVoiceSignal,
     setVoiceSignalHandler,
-  } = useGameSocket(Boolean(user), () => {
-    void refreshUserRef.current();
-  });
+  } = useGameSocket(
+    Boolean(user),
+    () => {
+      void refreshUserRef.current();
+    },
+    socketToken
+  );
 
   reconnectRef.current = reconnectSocket;
 
